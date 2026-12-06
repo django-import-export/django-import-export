@@ -1042,10 +1042,11 @@ class ManyToManyWidget(RelatedModelWidgetMixin, Widget):
             QuerySet
             if no value provided.
         """
-        if not value:
+        is_numeric_id = isinstance(value, (float, int)) and value is not False
+        if not value and not is_numeric_id:
             return self.model.objects.none()
         queryset = self.get_queryset(value, row, **kwargs)
-        if isinstance(value, (float, int)):
+        if is_numeric_id:
             ids = [int(value)]
         else:
             ids = value.split(self.separator)
