@@ -72,6 +72,19 @@ class ForeignKeyM2MTest(TestCase):
                 CategoryCodeResource().import_data(dataset, raise_errors=True)
                 self.assertQuerySetEqual(self.book.categories.all(), [category])
 
+    def test_m2m_import_clears_falsey_nonzero_id(self):
+        class EmptyInt(int):
+            def __bool__(self):
+                return False
+
+        category = Category.objects.create(name="Cat 1")
+        self.book.categories.add(category)
+        dataset = tablib.Dataset(
+            [self.book.pk, EmptyInt(category.pk)], headers=["id", "categories"]
+        )
+        self.resource.import_data(dataset, raise_errors=True)
+        self.assertFalse(self.book.categories.exists())
+
     def test_m2m_import_clear(self):
         cat1 = Category.objects.create(name="Cat 1")
         self.book.categories.add(cat1)
