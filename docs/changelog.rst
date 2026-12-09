@@ -5,10 +5,18 @@ Changelog
 
     If upgrading from v3, v4 introduces breaking changes.  Please refer to :doc:`release notes<release_notes>`.
 
-4.4.7 (unreleased)
+
+4.4.8 (unreleased)
 -------------------
 
 - The ``%s through import_export`` log entry message and the ``force_str()`` failure debug message are intentionally not translated, because the first is stored in the database and the second is log output. Removed the ``gettext`` call which was applied to them after interpolation (`2220 <https://github.com/django-import-export/django-import-export/issues/2220>`_)
+
+4.4.7 (2026-12-09)
+-------------------
+
+- Fixed a security issue where a staff user with import permission could cause the Admin import confirmation step to read, import and remove a file in temporary storage which was not issued to them, by submitting a crafted ``import_file_name``.
+  See :ref:`release notes <release_notes_signed_import_file_name>` for details and upgrade notes.
+  (`GHSA-vf4g-4fvh-jffc <https://github.com/django-import-export/django-import-export/security/advisories/GHSA-vf4g-4fvh-jffc>`_)
 
 4.4.6 (2026-11-19)
 -------------------
