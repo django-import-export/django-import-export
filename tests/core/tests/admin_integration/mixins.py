@@ -3,6 +3,7 @@ from datetime import datetime
 
 from core.admin import BookAdmin
 from django.contrib.auth.models import User
+from django.core import signing
 
 from import_export.constants import FORM_FIELD_PREFIX
 from import_export.formats.base_formats import get_default_formats
@@ -40,6 +41,14 @@ class AdminTestMixin:
         self.user.is_superuser = True
         self.user.save()
         self.client.login(username="admin", password="password")
+
+    def _get_tmp_storage_name(self, response):
+        # the confirm form carries a signed value: return the tmp storage name
+        model_label = response.context["opts"].label_lower
+        return signing.loads(
+            response.context["confirm_form"].initial["import_file_name"],
+            salt=f"import_export.import_file_name:{model_label}:{self.user.pk}",
+        )
 
     def _do_import_post(
         self,

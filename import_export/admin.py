@@ -6,6 +6,7 @@ from django.conf import settings
 from django.contrib import admin, messages
 from django.contrib.admin.models import ADDITION, CHANGE, DELETION, LogEntry
 from django.contrib.auth import get_permission_codename
+from django.core import signing
 from django.core.exceptions import (
     FieldError,
     ImproperlyConfigured,
@@ -39,6 +40,7 @@ from .signals import post_export, post_import
 from .tmp_storages import TempFolderStorage
 
 logger = logging.getLogger(__name__)
+security_logger = logging.getLogger("django.security.import_export")
 
 # Marker for "not configured on this ModelAdmin, use the setting", so that
 # ``None`` can keep its documented meaning of "disable pagination".
@@ -125,6 +127,10 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
     skip_admin_log = None
     # storage class for saving temporary files
     tmp_storage_class = None
+    #: The number of seconds for which an uploaded import file can be confirmed.
+    #: After this time the file has to be uploaded again.
+    #: Set to ``None`` to disable the time limit.
+    import_file_name_max_age = 86400
     #: number of rows rendered per page of the import preview.
     #: Defaults to ``IMPORT_EXPORT_PREVIEW_PAGE_SIZE``; ``None`` disables
     #: pagination for this ModelAdmin.
@@ -197,6 +203,18 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
 
         confirm_form = self.create_confirm_form(request)
         if confirm_form.is_valid():
+            # the file name must be the value which was issued to this user by
+            # import_action(), otherwise any file in tmp storage could be read
+            # and removed (GHSA-vf4g-4fvh-jffc)
+            try:
+                confirm_form.cleaned_data["import_file_name"] = (
+                    self._unsign_import_file_name(
+                        request, confirm_form.cleaned_data["import_file_name"]
+                    )
+                )
+            except signing.BadSignature:
+                return self._reject_import_file_name(request)
+
             import_formats = self.get_import_formats()
             input_format = import_formats[int(confirm_form.cleaned_data["format"])](
                 encoding=self.from_encoding
@@ -462,6 +480,74 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
         tmp_storage.save(self.read_import_file(import_file))
         return tmp_storage
 
+    def _get_import_file_name_salt(self, request):
+        # the signature is only valid for the user who uploaded the file,
+        # and for this model
+        return "import_export.import_file_name:{}:{}".format(
+            self.model._meta.label_lower,
+            request.user.pk,
+        )
+
+    def _sign_import_file_name(self, request, name):
+        """
+        Return a signed value for the tmp storage name, which is passed to the
+        browser in the 'confirm' form.  The base64 output contains no path
+        separators.
+        """
+        # str(): a custom storage class can use a name which is not a string
+        return signing.dumps(
+            os.path.basename(str(name)),
+            salt=self._get_import_file_name_salt(request),
+        )
+
+    def _unsign_import_file_name(self, request, value):
+        """
+        Return the tmp storage name from a value returned by
+        :meth:`_sign_import_file_name`.
+
+        :raises: ``django.core.signing.BadSignature`` if the value was not issued
+          to this user for this model, or if it is older than
+          :attr:`import_file_name_max_age`.
+        """
+        name = signing.loads(
+            value,
+            salt=self._get_import_file_name_salt(request),
+            max_age=self.import_file_name_max_age,
+        )
+        if not isinstance(name, str):
+            raise signing.BadSignature("Invalid import file name")
+        return os.path.basename(name)
+
+    def _create_signed_confirm_form(self, request, import_form, tmp_storage_name):
+        confirm_form = self.create_confirm_form(request, import_form=import_form)
+        # sign the name here (and not in get_confirm_form_initial()) so that
+        # subclasses which override that method are also covered
+        confirm_form.initial["import_file_name"] = self._sign_import_file_name(
+            request, tmp_storage_name
+        )
+        return confirm_form
+
+    def _reject_import_file_name(self, request):
+        # The confirm form cannot be resubmitted successfully, so return the
+        # user to the import form.
+        security_logger.warning(
+            "Import file name could not be verified: model=%s user=%s",
+            self.model._meta.label_lower,
+            request.user.pk,
+        )
+        messages.error(
+            request,
+            _(
+                "The uploaded import file could not be verified, or the import "
+                "has expired. Please upload the file again."
+            ),
+        )
+        url = reverse(
+            "admin:%s_%s_import" % self.get_model_info(),
+            current_app=self.admin_site.name,
+        )
+        return HttpResponseRedirect(url)
+
     def add_data_read_fail_error_to_form(self, form, e):
         exc_name = repr(type(e).__name__)
         msg = _(
@@ -593,8 +679,8 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
                     )
 
                     if not result.has_errors() and not result.has_validation_errors():
-                        context["confirm_form"] = self.create_confirm_form(
-                            request, import_form=import_form
+                        context["confirm_form"] = self._create_signed_confirm_form(
+                            request, import_form, tmp_storage.name
                         )
         elif self._is_preview_pagination_request(request):
             resources = self._handle_preview_pagination_get(
@@ -972,8 +1058,8 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
         )
 
         if not result.has_errors() and not result.has_validation_errors():
-            context["confirm_form"] = self.create_confirm_form(
-                request, import_form=pagination_form
+            context["confirm_form"] = self._create_signed_confirm_form(
+                request, pagination_form, tmp_storage.name
             )
 
         return [resource]
