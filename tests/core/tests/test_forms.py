@@ -81,8 +81,12 @@ class ImportFormMediaTest(TestCase):
 
         form = CustomImportForm([CSV], [MyResource])
         media = form.media
+        # Django 6.2+ wraps CSS paths in Stylesheet objects
         self.assertEqual(
-            media._css,
+            {
+                medium: [getattr(asset, "_path", asset) for asset in assets]
+                for medium, assets in media._css.items()
+            },
             {"all": ["test.css"]},
         )
         self.assertEqual(
