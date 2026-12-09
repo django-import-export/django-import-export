@@ -3,6 +3,7 @@ import tempfile
 from uuid import uuid4
 
 from django.core.cache import cache
+from django.core.exceptions import SuspiciousFileOperation
 from django.core.files.base import ContentFile
 
 
@@ -23,6 +24,10 @@ class BaseStorage:
 
 
 class TempFolderStorage(BaseStorage):
+    #: Prefix of the files created in the temp folder.  Files which do not have
+    #: this prefix are never read or removed.
+    FILE_PREFIX = "django-import-export-"
+
     def save(self, data):
         with self._open(mode="w") as file:
             file.write(data)
@@ -35,13 +40,20 @@ class TempFolderStorage(BaseStorage):
         os.remove(self.get_full_path())
 
     def get_full_path(self):
-        return os.path.join(tempfile.gettempdir(), self.name)
+        name = os.path.basename(self.name)
+        if not name.startswith(self.FILE_PREFIX):
+            raise SuspiciousFileOperation(
+                "Temporary import file names must start with '%s'" % self.FILE_PREFIX
+            )
+        return os.path.join(tempfile.gettempdir(), name)
 
     def _open(self, mode="r"):
         if self.name:
             return open(self.get_full_path(), mode, encoding=self.encoding)
         else:
-            tmp_file = tempfile.NamedTemporaryFile(delete=False)
+            tmp_file = tempfile.NamedTemporaryFile(
+                delete=False, prefix=self.FILE_PREFIX
+            )
             self.name = tmp_file.name
             return tmp_file
 
