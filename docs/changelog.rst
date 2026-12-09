@@ -29,7 +29,7 @@ Enhancements
 Fixes
 #####
 
-- When importing many-to-many categories, a numeric ``0`` now matches the existing category ``0``. A blank cell still clears the category assignments.
+- Fixed ``ManyToManyWidget.clean()`` treating a numeric ``0`` as an empty value (`2238 <https://github.com/django-import-export/django-import-export/pull/2238>`_)
 - Fixed ``DurationWidget.clean()`` rejecting native ``timedelta`` values, and returning ``None`` for ``timedelta(0)``, for example when re-importing durations read from an xlsx file (`2224 <https://github.com/django-import-export/django-import-export/pull/2224>`_)
 - Fixed slow Admin action exports and high memory usage on large querysets by validating only the submitted primary keys instead of loading every primary key in the export queryset. Selected primary keys containing null characters are now rejected (`2189 <https://github.com/django-import-export/django-import-export/issues/2189>`_, `2190 <https://github.com/django-import-export/django-import-export/pull/2190>`_)
 - Fixed ``DateWidget.clean()`` returning datetime instances so that xlsx round-trips of ``DateField`` values are correctly detected as unchanged by ``skip_row()`` (`2195 <https://github.com/django-import-export/django-import-export/issues/2195>`_, `2208 <https://github.com/django-import-export/django-import-export/pull/2208>`_)

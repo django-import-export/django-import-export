@@ -1166,6 +1166,18 @@ class ManyToManyWidget(TestCase):
         self.assertEqual(len(cleaned_data), 1)
         self.assertIn(self.cat1, cleaned_data)
 
+    def test_clean_zero_int(self):
+        cat0 = Category.objects.create(name="0")
+        self.assertQuerySetEqual(self.widget_name.clean(0), [cat0])
+
+    def test_clean_zero_float(self):
+        cat0 = Category.objects.create(name="0")
+        self.assertQuerySetEqual(self.widget_name.clean(0.0), [cat0])
+
+    def test_clean_false(self):
+        Category.objects.create(name="0")
+        self.assertQuerySetEqual(self.widget_name.clean(False), [])
+
     def test_render(self):
         self.assertEqual(
             self.widget.render(Category.objects.order_by("id")),
