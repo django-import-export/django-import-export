@@ -794,7 +794,7 @@ class TextFormatSubclassImportTest(AdminTestMixin, TestCase):
         self.assertEqual([bytes], CustomDelimiterCSVFormat.received_types)
 
     def _remove_tmp_file_after_test(self, response, storage_cls):
-        name = response.context["confirm_form"].initial["import_file_name"]
+        name = self._get_tmp_storage_name(response)
         self.addCleanup(storage_cls(name=name).remove)
 
     @patch(

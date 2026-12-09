@@ -1,8 +1,11 @@
 import io
 import os
+import tempfile
 from unittest.mock import mock_open, patch
+from uuid import uuid4
 
 from django.core.cache import cache
+from django.core.exceptions import SuspiciousFileOperation
 from django.core.files.storage import FileSystemStorage, default_storage
 from django.test import TestCase
 from django.test.utils import override_settings
@@ -69,6 +72,41 @@ id,name,author,author_email,imported,published,price,categories
         self.assertTrue(os.path.isfile(tmp_storage.get_full_path()))
         tmp_storage.remove()
         self.assertFalse(os.path.isfile(tmp_storage.get_full_path()))
+
+    def test_temp_folder_storage_file_has_prefix(self):
+        tmp_storage = TempFolderStorage()
+        tmp_storage.save(self.test_string)
+        self.addCleanup(tmp_storage.remove)
+        self.assertTrue(
+            os.path.basename(tmp_storage.name).startswith("django-import-export-")
+        )
+        self.assertEqual(
+            tempfile.gettempdir(), os.path.dirname(tmp_storage.get_full_path())
+        )
+
+    def test_temp_folder_storage_rejects_name_without_prefix(self):
+        with tempfile.NamedTemporaryFile() as f:
+            tmp_storage = TempFolderStorage(name=os.path.basename(f.name))
+            with self.assertRaises(SuspiciousFileOperation):
+                tmp_storage.read()
+            with self.assertRaises(SuspiciousFileOperation):
+                tmp_storage.remove()
+            self.assertTrue(os.path.isfile(f.name))
+
+    def test_temp_folder_storage_ignores_directory_of_name(self):
+        name = "django-import-export-" + uuid4().hex
+        with tempfile.TemporaryDirectory() as other_dir:
+            path = os.path.join(other_dir, name)
+            with open(path, "w") as f:
+                f.write("a")
+            tmp_storage = TempFolderStorage(name=path)
+            self.assertEqual(
+                os.path.join(tempfile.gettempdir(), name),
+                tmp_storage.get_full_path(),
+            )
+            with self.assertRaises(FileNotFoundError):
+                tmp_storage.remove()
+            self.assertTrue(os.path.isfile(path))
 
     def test_temp_folder_storage_reads_binary(self):
         tmp_storage = TestTempFolderStorage()
