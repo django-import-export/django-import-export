@@ -11,7 +11,8 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest (26.04) has no Python 3.9 build for setup-python.
+    runs-on: ubuntu-24.04
     env:
       DB_NAME: import_export
       IMPORT_EXPORT_POSTGRESQL_USER: postgres
