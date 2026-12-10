@@ -1076,6 +1076,9 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
         """
         rows = {}
         for row in result:
+            if row.object_repr is None:
+                # force_str() failed on the instance, so LogEntry cannot store it
+                continue
             rows.setdefault(row.import_type, [])
             rows[row.import_type].append(row.instance)
 

@@ -398,6 +398,20 @@ class ImportLogEntryTest(AdminTestMixin, TestCase):
             self._post_url_response(self.book_process_import_url, data, follow=True)
         self.assertEqual(0, LogEntry.objects.count())
 
+    @patch.object(Author, "__str__", lambda self: None)
+    def test_import_log_entry_str_fails(self):
+        # issue 2241
+        response = self._do_import_post("/admin/core/author/import/", "authors.csv")
+        self.assertEqual(response.status_code, 200)
+        confirm_form = response.context["confirm_form"]
+        data = confirm_form.initial
+        self._prepend_form_prefix(data)
+        self._post_url_response(
+            "/admin/core/author/process_import/", data, expected_status_code=302
+        )
+        self.assertEqual(1, Author.objects.count())
+        self.assertEqual(0, LogEntry.objects.count())
+
 
 @override_settings(IMPORT_EXPORT_SKIP_ADMIN_CONFIRM=True)
 class TestImportSkipConfirm(AdminTestMixin, TransactionTestCase):
