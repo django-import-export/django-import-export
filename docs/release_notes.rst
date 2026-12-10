@@ -178,8 +178,13 @@ Breaking changes
   Page navigation is a ``GET`` request which re-runs the dry-run against the temporary file, so for very
   large uploads page changes may be noticeably slower than a single render.  The dry-run on upload and on
   every page navigation goes through
-  :meth:`~import_export.admin.ImportMixin.get_preview_result_for_pagination`; override it to cache the
-  result.  The preview uses the ``ModelAdmin``'s ``paginator`` class.
+  :meth:`~import_export.admin.ImportMixin.get_preview_result`; override it to cache the
+  result, keyed by its ``tmp_storage_name`` argument (see :ref:`pagination` for what the name contains and how
+  to use it as a cache key).  The preview uses the ``ModelAdmin``'s ``paginator`` class.
+
+  A ``tmp_storage_name``, ``original_file_name`` or ``user`` key returned by
+  :meth:`~import_export.admin.ImportMixin.get_import_data_kwargs` is overridden by the admin on the preview, so
+  rename it if you rely on it.
 
   The ``import.html`` template now iterates ``preview_page`` and falls back to ``result.valid_rows`` /
   ``result.invalid_rows`` / ``result.row_errors`` when it is absent, so a subclass which overrides
@@ -189,6 +194,8 @@ Breaking changes
   The upload form's values are held in the user's session (keyed per ``ModelAdmin``) while the preview is
   open, so that a custom ``ImportForm`` sees the same ``cleaned_data`` on every page.  On page navigation
   there is no uploaded file: a custom ``clean()`` should use ``self.cleaned_data.get("import_file")``.
+  Override :meth:`~import_export.admin.ImportMixin.get_import_preview_form_data` to keep a value out of
+  the session.  See :ref:`pagination`.
 
   **Migration**: to restore the v4 behaviour of rendering every row on one page, set::
 
@@ -311,6 +318,65 @@ Deprecations
   Use :meth:`~import_export.resources.Resource.get_user_visible_import_fields` for import contexts and
   :meth:`~import_export.resources.Resource.get_user_visible_export_fields` for export contexts instead.
   This change ensures that import and export operations show their respective field sets correctly in admin forms.
+
+v4.4.7
+------
+
+.. _release_notes_signed_import_file_name:
+
+* This release patches a security issue in the Admin import confirmation step.
+
+  When import confirmation is enabled (the default), the uploaded file is written to temporary storage and its name
+  is passed to the browser in a hidden ``import_file_name`` field of the confirmation form.  Previously, the name
+  submitted with the confirmation was used without checking that it had been issued to the user.  A staff user with
+  import permission could submit a different name, causing a file which they did not upload to be read, imported
+  (if it could be parsed in the selected format) and then removed.
+
+  The impact depends on the temporary storage class:
+
+  * :class:`~import_export.tmp_storages.TempFolderStorage` (the default): any file in the system temporary
+    directory which the web process can access, if its name is known.
+  * :class:`~import_export.tmp_storages.CacheStorage`: only another pending import, if its randomly generated name
+    is known.
+  * :class:`~import_export.tmp_storages.MediaStorage`: any file directly inside the storage's ``MEDIA_FOLDER``, if
+    its name is known.  With the default folder (``django-import-export``) this is only another pending import.
+    If you have changed ``MEDIA_FOLDER``, other files in that folder were exposed (with ``MEDIA_FOLDER=None``, the
+    files at the root of the storage).
+
+  The fix is as follows:
+
+  * The ``import_file_name`` value in the confirmation form is now signed using Django's
+    `cryptographic signing <https://docs.djangoproject.com/en/stable/topics/signing/>`_, and is only accepted by
+    :meth:`~import_export.admin.ImportMixin.process_import` for the user who uploaded the file and the model it was
+    uploaded for, and for one day after the upload.  Any other value is rejected: no file is read or removed, the user is returned to the import
+    form with an error message, and a warning is logged to the ``django.security.import_export`` logger.
+  * :class:`~import_export.tmp_storages.TempFolderStorage` now creates files with a ``django-import-export-``
+    prefix, always resolves names inside the temporary directory, and raises ``SuspiciousFileOperation`` for a name
+    which does not have the prefix.
+
+  All users are advised to upgrade.  Things to be aware of when upgrading:
+
+  * An import which was uploaded before the upgrade and has not yet been confirmed cannot be confirmed afterwards.
+    The file has to be uploaded again.  During a rolling deployment, a confirmation which is handled by a server
+    running the previous version will fail, and the file has to be uploaded again.
+  * An import now has to be confirmed within one day of the file being uploaded, otherwise the file has to be
+    uploaded again.  The time limit can be changed, or disabled with ``None``, using the
+    :attr:`~import_export.admin.ImportMixin.import_file_name_max_age` attribute of your admin class (a number of
+    seconds).  Note that :class:`~import_export.tmp_storages.CacheStorage` already removes files after one day.
+  * Code or tests which POST to ``process_import()`` with a hand-built ``import_file_name`` no longer work.  Use
+    the value from the confirmation form returned by ``import_action()`` instead.
+  * The submitted ``import_file_name`` is now an opaque signed value.  Code which reads it from ``request.POST``,
+    or in the ``clean_import_file_name()`` or ``clean()`` method of a custom confirmation form, no longer receives
+    the name of the temporary file.  The name is available from ``cleaned_data`` of the confirmation form once the
+    base ``process_import()`` has verified it, for example in ``process_dataset()``.
+  * If you have overridden ``process_import()`` without calling the base implementation, your override does not
+    get this fix and will receive the signed value.  Review it against the new implementation.
+  * If you have overridden ``import_action()`` without calling the base implementation, the confirmation form which
+    it creates will be rejected, because the name it contains is not signed.  Review it against the new
+    implementation.
+  * If you call ``TempFolderStorage`` directly with your own file names, or have a subclass which creates its own
+    files but does not override ``get_full_path()``, those names now need the ``django-import-export-`` prefix
+    (see ``TempFolderStorage.FILE_PREFIX``).
 
 v4.4.6
 ------

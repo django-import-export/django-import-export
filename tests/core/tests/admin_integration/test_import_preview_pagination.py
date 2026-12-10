@@ -1,4 +1,5 @@
 import os
+import tempfile
 from io import StringIO
 from unittest import mock
 from urllib.parse import urlencode
@@ -15,6 +16,7 @@ from import_export.admin import UNSET, ImportMixin
 from import_export.constants import FORM_FIELD_PREFIX
 from import_export.forms import ImportForm
 from import_export.resources import Resource
+from import_export.results import Error, Result, RowResult
 
 
 def _build_csv(num_rows):
@@ -43,26 +45,22 @@ class ImportPreviewPaginationTests(AdminTestMixin, TestCase):
         ]
 
     def _tmp_name(self, response):
-        return response.context["confirm_form"].initial["import_file_name"]
+        # the full storage name: TempFolderStorage names are absolute paths
+        return os.path.join(tempfile.gettempdir(), self._get_tmp_storage_name(response))
 
     def _pagination_get_params(self, response, **page_kwargs):
         # Build the GET query params that the in-page pagination links carry.
         # Only the temporary-storage filename (a server-generated random id)
         # is round-tripped; everything else is kept server-side in the
         # session.
-        confirm_form = response.context["confirm_form"]
-        params = {
-            "import_file_name": os.path.basename(
-                confirm_form.initial["import_file_name"]
-            )
-        }
+        params = {"import_file_name": self._get_tmp_storage_name(response)}
         params.update(page_kwargs)
         return params
 
-    def test_default_page_size_context_is_set(self):
+    def test_default_page_size_is_applied(self):
         response = self._post_csv(_build_csv(2))
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context["preview_page_size"], 100)
+        self.assertNotIn("preview_page_size", response.context)
         page = response.context["preview_page"]
         self.assertEqual(page.paginator.count, 2)
         self.assertEqual(page.paginator.per_page, 100)
@@ -97,7 +95,7 @@ class ImportPreviewPaginationTests(AdminTestMixin, TestCase):
 
         body = response.content.decode()
         # Page-of-pages indicator and a Next link to page 2 are present.
-        self.assertIn("Page 1 of 2", body)
+        self.assertIn("Page 1 of 2 (5 rows)", body)
         self.assertIn("page=2", body)
         # Only the first 3 rows render on page 1.
         self.assertEqual(body.count('<td class="import-type">'), 3)
@@ -105,7 +103,6 @@ class ImportPreviewPaginationTests(AdminTestMixin, TestCase):
     @override_settings(IMPORT_EXPORT_PREVIEW_PAGE_SIZE=2)
     def test_custom_page_size_is_honoured(self):
         response = self._post_csv(_build_csv(5))
-        self.assertEqual(response.context["preview_page_size"], 2)
         page = response.context["preview_page"]
         self.assertEqual(page.paginator.per_page, 2)
         self.assertEqual(page.paginator.num_pages, 3)
@@ -125,8 +122,28 @@ class ImportPreviewPaginationTests(AdminTestMixin, TestCase):
         self.assertEqual(page.paginator.count, 5)
         self.assertEqual(len(page), 3)
         body = response.content.decode()
-        self.assertIn("Page 1 of 2", body)
+        # The paginator counts the rows which failed, not the rows uploaded.
+        self.assertIn("Page 1 of 2 (5 rows with errors)", body)
         self.assertIn("page=2", body)
+
+    @override_settings(IMPORT_EXPORT_PREVIEW_PAGE_SIZE=3)
+    def test_error_rows_are_labelled_as_rows_with_errors(self):
+        from core.admin import BookAdmin
+
+        def failing_dry_run(self, resource, dataset, **kwargs):
+            # 8 rows uploaded, of which 5 raise.
+            result = Result()
+            for number in range(8):
+                row_result = RowResult()
+                if number < 5:
+                    row_result.errors.append(Error(ValueError("boom")))
+                result.append_row_result(row_result)
+            return result
+
+        with mock.patch.object(BookAdmin, "get_preview_result", failing_dry_run):
+            response = self._post_csv(_build_csv(8))
+        self.assertTrue(response.context["result"].has_errors())
+        self.assertIn("Page 1 of 2 (5 rows with errors)", response.content.decode())
 
     @override_settings(IMPORT_EXPORT_PREVIEW_PAGE_SIZE=3)
     def test_second_page_navigation_renders_remaining_rows(self):
@@ -253,7 +270,7 @@ class ImportPreviewPaginationTests(AdminTestMixin, TestCase):
         post_response = self._post_csv(_build_csv(4))
         params = self._pagination_get_params(post_response, page=2)
         # the default TempFolderStorage keeps the upload on disk
-        os.remove(post_response.context["confirm_form"].initial["import_file_name"])
+        os.remove(self._tmp_name(post_response))
 
         response = self.client.get(self.book_import_url, params)
         self.assertEqual(response.status_code, 200)
@@ -287,7 +304,7 @@ class ImportPreviewPaginationTests(AdminTestMixin, TestCase):
             BookAdmin.import_preview_page_size = UNSET
 
         page = response.context["preview_page"]
-        self.assertEqual(response.context["preview_page_size"], 2)
+        self.assertEqual(page.paginator.per_page, 2)
         self.assertEqual(page.paginator.num_pages, 3)
 
     def test_invalid_page_size_raises_improperly_configured(self):
@@ -297,8 +314,22 @@ class ImportPreviewPaginationTests(AdminTestMixin, TestCase):
         for bad_value in (0, -1, "abc", True):
             with self.subTest(page_size=bad_value):
                 with override_settings(IMPORT_EXPORT_PREVIEW_PAGE_SIZE=bad_value):
-                    with self.assertRaises(ImproperlyConfigured):
+                    with self.assertRaisesMessage(
+                        ImproperlyConfigured,
+                        "IMPORT_EXPORT_PREVIEW_PAGE_SIZE must be a positive integer",
+                    ):
                         self._post_csv(_build_csv(2))
+
+    def test_invalid_page_size_error_names_the_model_admin_attribute(self):
+        from core.admin import BookAdmin
+
+        with mock.patch.object(BookAdmin, "import_preview_page_size", 0):
+            with self.assertRaisesMessage(
+                ImproperlyConfigured,
+                "BookAdmin.import_preview_page_size must be a positive integer "
+                "or None, got 0.",
+            ):
+                self._post_csv(_build_csv(2))
 
     @override_settings(
         IMPORT_EXPORT_SKIP_ADMIN_CONFIRM=True, IMPORT_EXPORT_PREVIEW_PAGE_SIZE=2
@@ -410,18 +441,15 @@ class ImportPreviewPaginationTests(AdminTestMixin, TestCase):
         # confirm form still carries the full name on every page so the
         # confirm step opens the same file.
         post_response = self._post_csv(_build_csv(5))
-        post_initial = post_response.context["confirm_form"].initial
-        basename = os.path.basename(post_initial["import_file_name"])
+        full_name = self._tmp_name(post_response)
+        basename = os.path.basename(full_name)
         body = post_response.content.decode()
         self.assertIn(f"?import_file_name={basename}&page=2", body)
-        self.assertNotIn(f"?import_file_name={post_initial['import_file_name']}", body)
+        self.assertNotIn(full_name, body)
 
         params = self._pagination_get_params(post_response, page=2)
         get_response = self.client.get(self.book_import_url, params)
-        self.assertEqual(
-            get_response.context["confirm_form"].initial["import_file_name"],
-            post_initial["import_file_name"],
-        )
+        self.assertEqual(self._tmp_name(get_response), full_name)
 
     @override_settings(IMPORT_EXPORT_PREVIEW_PAGE_SIZE=2)
     def test_custom_import_form_field_survives_pagination(self):
@@ -585,9 +613,12 @@ class ImportPreviewPaginationTests(AdminTestMixin, TestCase):
         with mock.patch.object(BookAdmin, "import_form_class", StrictImportForm):
             post_response = self._post_csv(_build_csv(4))
             params = self._pagination_get_params(post_response, page=2)
-            get_response = self.client.get(self.book_import_url, params)
+            # Logged at warning so that a genuine bug in clean() is visible.
+            with self.assertLogs("import_export.admin", level="WARNING") as logs:
+                get_response = self.client.get(self.book_import_url, params)
         self.assertEqual(get_response.status_code, 200)
         self.assertEqual(get_response.context["preview_page"].number, 2)
+        self.assertIn("validation raised on preview page navigation", logs.output[0])
 
     @override_settings(IMPORT_EXPORT_PREVIEW_PAGE_SIZE=2)
     def test_reupload_from_paginated_url_opens_on_first_page(self):
@@ -659,10 +690,10 @@ class ImportPreviewPaginationTests(AdminTestMixin, TestCase):
     def test_preview_result_hook_used_on_upload_and_navigation(self):
         from core.admin import BookAdmin
 
-        hook = ImportMixin.get_preview_result_for_pagination
+        hook = ImportMixin.get_preview_result
         with mock.patch.object(
             BookAdmin,
-            "get_preview_result_for_pagination",
+            "get_preview_result",
             autospec=True,
             side_effect=hook,
         ) as preview:
@@ -670,6 +701,125 @@ class ImportPreviewPaginationTests(AdminTestMixin, TestCase):
             params = self._pagination_get_params(post_response, page=2)
             self.client.get(self.book_import_url, params)
         self.assertEqual(preview.call_count, 2)
+
+    @override_settings(IMPORT_EXPORT_PREVIEW_PAGE_SIZE=2)
+    def test_preview_result_can_be_cached_by_tmp_storage_name(self):
+        from core.admin import BookAdmin
+
+        default_hook = ImportMixin.get_preview_result
+        cache = {}
+
+        def cached_hook(admin, *args, tmp_storage_name=None, **kwargs):
+            if tmp_storage_name not in cache:
+                cache[tmp_storage_name] = default_hook(
+                    admin, *args, tmp_storage_name=tmp_storage_name, **kwargs
+                )
+            return cache[tmp_storage_name]
+
+        with (
+            mock.patch.object(BookAdmin, "get_preview_result", cached_hook),
+            mock.patch.object(
+                Resource, "import_data", autospec=True, side_effect=Resource.import_data
+            ) as import_data,
+        ):
+            first = self._post_csv(_build_csv(4))
+            params = self._pagination_get_params(first, page=2)
+            page_two = self.client.get(self.book_import_url, params)
+            self.assertEqual(page_two.context["preview_page"].number, 2)
+            self.assertEqual(import_data.call_count, 1)
+            self.assertNotIn("tmp_storage_name", import_data.call_args.kwargs)
+            # The key is the full storage name, not the basename from the URL.
+            self.assertEqual(list(cache), [self._tmp_name(first)])
+
+            # A constant key would also give a single dry-run above, so check
+            # that another upload is not served the first one's result.
+            second = self._post_csv(_build_csv(6))
+            self.assertEqual(second.context["preview_page"].paginator.count, 6)
+            self.assertEqual(import_data.call_count, 2)
+            self.assertEqual(list(cache), [self._tmp_name(r) for r in (first, second)])
+
+    @override_settings(IMPORT_EXPORT_PREVIEW_PAGE_SIZE=2)
+    def test_preview_result_receives_admin_supplied_arguments(self):
+        from core.admin import BookAdmin
+
+        hook = ImportMixin.get_preview_result
+        with mock.patch.object(
+            BookAdmin, "get_preview_result", autospec=True, side_effect=hook
+        ) as preview:
+            post_response = self._post_csv(_build_csv(4))
+            params = self._pagination_get_params(post_response, page=2)
+            self.client.get(self.book_import_url, params)
+
+        for call in preview.call_args_list:
+            self.assertEqual(
+                call.kwargs["tmp_storage_name"], self._tmp_name(post_response)
+            )
+            self.assertEqual(call.kwargs["original_file_name"], "import_file")
+            self.assertIsNotNone(call.kwargs["user"])
+
+    @override_settings(IMPORT_EXPORT_PREVIEW_PAGE_SIZE=2)
+    def test_admin_values_override_clashing_import_data_kwargs(self):
+        # get_import_data_kwargs() returning a key the admin supplies itself
+        # must neither raise nor win, on the upload and on navigation.
+        from core.admin import BookAdmin
+
+        def clashing(admin, **kwargs):
+            kwargs.pop("form", None)
+            kwargs.update(
+                tmp_storage_name="clash",
+                original_file_name="clash.csv",
+                user="clash",
+            )
+            return kwargs
+
+        hook = ImportMixin.get_preview_result
+        with (
+            mock.patch.object(BookAdmin, "get_import_data_kwargs", clashing),
+            mock.patch.object(
+                BookAdmin, "get_preview_result", autospec=True, side_effect=hook
+            ) as preview,
+        ):
+            post_response = self._post_csv(_build_csv(4))
+            params = self._pagination_get_params(post_response, page=2)
+            get_response = self.client.get(self.book_import_url, params)
+
+        self.assertEqual(get_response.status_code, 200)
+        self.assertEqual(preview.call_count, 2)
+        for call in preview.call_args_list:
+            self.assertEqual(
+                call.kwargs["tmp_storage_name"], self._tmp_name(post_response)
+            )
+            self.assertEqual(call.kwargs["original_file_name"], "import_file")
+            self.assertNotEqual(call.kwargs["user"], "clash")
+
+    def test_dry_run_receives_original_file_name_and_user_not_storage_name(self):
+        # tmp_storage_name is for the hook only: before_import() sees the
+        # same kwargs on the preview as when the import is confirmed.
+        with mock.patch.object(
+            Resource, "import_data", autospec=True, side_effect=Resource.import_data
+        ) as import_data:
+            self._post_csv(_build_csv(2))
+        kwargs = import_data.call_args.kwargs
+        self.assertNotIn("tmp_storage_name", kwargs)
+        self.assertEqual(kwargs["file_name"], "import_file")
+        self.assertIsNotNone(kwargs["user"])
+
+    def test_non_clashing_import_data_kwargs_still_reach_import_data(self):
+        from core.admin import BookAdmin
+
+        def extra(admin, **kwargs):
+            kwargs["custom_flag"] = True
+            return kwargs
+
+        with (
+            mock.patch.object(BookAdmin, "get_import_data_kwargs", extra),
+            mock.patch.object(
+                Resource, "import_data", autospec=True, side_effect=Resource.import_data
+            ) as import_data,
+        ):
+            response = self._post_csv(_build_csv(2))
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(import_data.call_args.kwargs["custom_flag"])
 
     @override_settings(IMPORT_EXPORT_PREVIEW_PAGE_SIZE=2)
     def test_preview_uses_model_admin_paginator(self):
@@ -697,6 +847,89 @@ class ImportPreviewPaginationTests(AdminTestMixin, TestCase):
         (key,) = self._preview_session_keys()
         form_data = self.client.session[key]["form_data"]
         self.assertEqual(form_data, {f"{FORM_FIELD_PREFIX}format": ["0"]})
+
+    def test_form_data_hook_controls_what_is_stored_in_session(self):
+        from core.models import Author
+
+        author = Author.objects.create(name="Pagination Author")
+        data = {
+            f"{FORM_FIELD_PREFIX}format": "0",
+            "import_file": StringIO("id,name\r\n1,EBook 1\r\n"),
+            "author": author.id,
+        }
+        self.client.post(self.ebook_import_url, dict(data))
+        (key,) = self._preview_session_keys()
+        self.assertEqual(
+            self.client.session[key]["form_data"],
+            {f"{FORM_FIELD_PREFIX}format": ["0"], "author": [str(author.id)]},
+        )
+
+        from core.admin import CustomBookAdmin
+
+        def without_author(self, request, import_form):
+            stored = ImportMixin.get_import_preview_form_data(
+                self, request, import_form
+            )
+            del stored["author"]
+            return stored
+
+        data["import_file"] = StringIO("id,name\r\n1,EBook 1\r\n")
+        with mock.patch.object(
+            CustomBookAdmin, "get_import_preview_form_data", without_author
+        ):
+            self.client.post(self.ebook_import_url, data)
+        (key,) = self._preview_session_keys()
+        self.assertEqual(
+            self.client.session[key]["form_data"],
+            {f"{FORM_FIELD_PREFIX}format": ["0"]},
+        )
+
+    @override_settings(IMPORT_EXPORT_PREVIEW_PAGE_SIZE=2)
+    def test_format_and_resource_are_stored_whatever_the_hook_returns(self):
+        # Dropping them would leave page navigation with an unbound form, and
+        # get_resource_index() would silently fall back to the first resource.
+        from core.admin import BookAdmin
+
+        with mock.patch.object(
+            BookAdmin, "get_import_preview_form_data", return_value={}
+        ):
+            post_response = self._post_csv(_build_csv(4), resource="1")
+            (key,) = self._preview_session_keys()
+            self.assertEqual(
+                self.client.session[key]["form_data"],
+                {
+                    f"{FORM_FIELD_PREFIX}format": ["0"],
+                    f"{FORM_FIELD_PREFIX}resource": ["1"],
+                },
+            )
+            params = self._pagination_get_params(post_response, page=2)
+            get_response = self.client.get(self.book_import_url, params)
+        self.assertEqual(get_response.context["preview_page"].number, 2)
+        self.assertEqual(get_response.context["confirm_form"].initial["resource"], "1")
+        self.assertEqual(
+            get_response.context["fields_list"],
+            post_response.context["fields_list"],
+        )
+
+    def test_form_data_hook_string_value_is_stored_as_a_list(self):
+        from core.admin import BookAdmin
+
+        with mock.patch.object(
+            BookAdmin, "get_import_preview_form_data", return_value={"extra": "12"}
+        ):
+            self._post_csv(_build_csv(2))
+        (key,) = self._preview_session_keys()
+        self.assertEqual(self.client.session[key]["form_data"]["extra"], ["12"])
+
+    def test_dropping_a_missing_session_entry_does_not_mark_session_modified(self):
+        from core.admin import BookAdmin
+        from django.contrib.sessions.backends.signed_cookies import SessionStore
+
+        admin = BookAdmin(Book, mock.Mock())
+        request = mock.Mock(session=SessionStore())
+        admin._evict_pagination_metadata(request)
+        admin._drop_pagination_metadata(request, "missing")
+        self.assertFalse(request.session.modified)
 
     def _assert_preview_expired(self, response):
         self.assertNotIn("result", response.context)

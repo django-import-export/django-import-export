@@ -6,6 +6,7 @@ from django.conf import settings
 from django.contrib import admin, messages
 from django.contrib.admin.models import ADDITION, CHANGE, DELETION, LogEntry
 from django.contrib.auth import get_permission_codename
+from django.core import signing
 from django.core.exceptions import (
     FieldError,
     ImproperlyConfigured,
@@ -39,6 +40,7 @@ from .signals import post_export, post_import
 from .tmp_storages import TempFolderStorage
 
 logger = logging.getLogger(__name__)
+security_logger = logging.getLogger("django.security.import_export")
 
 # Marker for "not configured on this ModelAdmin, use the setting", so that
 # ``None`` can keep its documented meaning of "disable pagination".
@@ -125,6 +127,10 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
     skip_admin_log = None
     # storage class for saving temporary files
     tmp_storage_class = None
+    #: The number of seconds for which an uploaded import file can be confirmed.
+    #: After this time the file has to be uploaded again.
+    #: Set to ``None`` to disable the time limit.
+    import_file_name_max_age = 86400
     #: number of rows rendered per page of the import preview.
     #: Defaults to ``IMPORT_EXPORT_PREVIEW_PAGE_SIZE``; ``None`` disables
     #: pagination for this ModelAdmin.
@@ -197,6 +203,18 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
 
         confirm_form = self.create_confirm_form(request)
         if confirm_form.is_valid():
+            # the file name must be the value which was issued to this user by
+            # import_action(), otherwise any file in tmp storage could be read
+            # and removed (GHSA-vf4g-4fvh-jffc)
+            try:
+                confirm_form.cleaned_data["import_file_name"] = (
+                    self._unsign_import_file_name(
+                        request, confirm_form.cleaned_data["import_file_name"]
+                    )
+                )
+            except signing.BadSignature:
+                return self._reject_import_file_name(request)
+
             import_formats = self.get_import_formats()
             input_format = import_formats[int(confirm_form.cleaned_data["format"])](
                 encoding=self.from_encoding
@@ -297,11 +315,14 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
 
         Return a form instance to use for the 'initial' import step.
         This method can be extended to make dynamic form updates to the
-        form after it has been instantiated. It is also called on preview
-        page-navigation GETs, with ``request.POST`` set to the values
-        submitted on the original upload (see
-        :ref:`import_export_preview_page_size`). You might also look to
-        override the following:
+        form after it has been instantiated.
+
+        It is also called on preview page-navigation requests (see
+        :ref:`pagination`). On those calls ``request.POST`` holds the values
+        submitted on the original upload, but ``request.method`` is still
+        ``"GET"`` and ``request.FILES`` is empty.
+
+        You might also look to override the following:
 
         * :meth:`~import_export.admin.ImportMixin.get_import_form_class`
         * :meth:`~import_export.admin.ImportMixin.get_import_form_kwargs`
@@ -409,7 +430,10 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
         the original POST. ``import_form`` is still a bound copy of the
         original upload form, so subclasses adding extra hidden fields to
         ``ConfirmImportForm`` can call ``super()`` and merge their own values
-        from ``import_form.cleaned_data`` on both paths.
+        from ``import_form.cleaned_data`` on both paths. The exception is a
+        value which
+        :meth:`~import_export.admin.ImportMixin.get_import_preview_form_data`
+        leaves out of the session: it is not available on page navigation.
 
         Returns ``{}`` when ``import_form`` is ``None`` (e.g. the bound
         confirm form in ``process_import()``).
@@ -455,6 +479,74 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
         tmp_storage = tmp_storage_cls(**self.get_tmp_storage_class_kwargs())
         tmp_storage.save(self.read_import_file(import_file))
         return tmp_storage
+
+    def _get_import_file_name_salt(self, request):
+        # the signature is only valid for the user who uploaded the file,
+        # and for this model
+        return "import_export.import_file_name:{}:{}".format(
+            self.model._meta.label_lower,
+            request.user.pk,
+        )
+
+    def _sign_import_file_name(self, request, name):
+        """
+        Return a signed value for the tmp storage name, which is passed to the
+        browser in the 'confirm' form.  The base64 output contains no path
+        separators.
+        """
+        # str(): a custom storage class can use a name which is not a string
+        return signing.dumps(
+            os.path.basename(str(name)),
+            salt=self._get_import_file_name_salt(request),
+        )
+
+    def _unsign_import_file_name(self, request, value):
+        """
+        Return the tmp storage name from a value returned by
+        :meth:`_sign_import_file_name`.
+
+        :raises: ``django.core.signing.BadSignature`` if the value was not issued
+          to this user for this model, or if it is older than
+          :attr:`import_file_name_max_age`.
+        """
+        name = signing.loads(
+            value,
+            salt=self._get_import_file_name_salt(request),
+            max_age=self.import_file_name_max_age,
+        )
+        if not isinstance(name, str):
+            raise signing.BadSignature("Invalid import file name")
+        return os.path.basename(name)
+
+    def _create_signed_confirm_form(self, request, import_form, tmp_storage_name):
+        confirm_form = self.create_confirm_form(request, import_form=import_form)
+        # sign the name here (and not in get_confirm_form_initial()) so that
+        # subclasses which override that method are also covered
+        confirm_form.initial["import_file_name"] = self._sign_import_file_name(
+            request, tmp_storage_name
+        )
+        return confirm_form
+
+    def _reject_import_file_name(self, request):
+        # The confirm form cannot be resubmitted successfully, so return the
+        # user to the import form.
+        security_logger.warning(
+            "Import file name could not be verified: model=%s user=%s",
+            self.model._meta.label_lower,
+            request.user.pk,
+        )
+        messages.error(
+            request,
+            _(
+                "The uploaded import file could not be verified, or the import "
+                "has expired. Please upload the file again."
+            ),
+        )
+        url = reverse(
+            "admin:%s_%s_import" % self.get_model_info(),
+            current_app=self.admin_site.name,
+        )
+        return HttpResponseRedirect(url)
 
     def add_data_read_fail_error_to_form(self, form, e):
         exc_name = repr(type(e).__name__)
@@ -575,21 +667,20 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
                     imp_kwargs = self.get_import_data_kwargs(
                         request=request, form=import_form, **kwargs
                     )
-                    result = self.get_preview_result_for_pagination(
-                        resource,
-                        dataset,
+                    imp_kwargs.update(
+                        tmp_storage_name=tmp_storage.name,
                         original_file_name=import_file.name,
                         user=request.user,
-                        **imp_kwargs,
                     )
+                    result = self.get_preview_result(resource, dataset, **imp_kwargs)
                     context["result"] = result
                     context["preview_query_base"] = urlencode(
                         {"import_file_name": os.path.basename(tmp_storage.name)}
                     )
 
                     if not result.has_errors() and not result.has_validation_errors():
-                        context["confirm_form"] = self.create_confirm_form(
-                            request, import_form=import_form
+                        context["confirm_form"] = self._create_signed_confirm_form(
+                            request, import_form, tmp_storage.name
                         )
         elif self._is_preview_pagination_request(request):
             resources = self._handle_preview_pagination_get(
@@ -638,8 +729,10 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
         single page.
         """
         page_size = self.import_preview_page_size
+        source = f"{type(self).__name__}.import_preview_page_size"
         if page_size is UNSET:
             page_size = getattr(settings, "IMPORT_EXPORT_PREVIEW_PAGE_SIZE", 100)
+            source = "IMPORT_EXPORT_PREVIEW_PAGE_SIZE"
         if page_size is None:
             return None
         # bool is an int subclass, so reject it explicitly.
@@ -649,8 +742,7 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
             or page_size < 1
         ):
             raise ImproperlyConfigured(
-                "IMPORT_EXPORT_PREVIEW_PAGE_SIZE must be a positive integer "
-                f"or None, got {page_size!r}."
+                f"{source} must be a positive integer or None, got {page_size!r}."
             )
         return page_size
 
@@ -675,6 +767,35 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
             f"{os.path.basename(tmp_storage_name or '')}"
         )
 
+    def get_import_preview_form_data(self, request, import_form):
+        """
+        .. versionadded:: 5.0
+
+        Return the submitted import form values to hold in the session while
+        the import preview is open, as a dict of ``{name: [values]}`` keyed by
+        the HTML field name. Page navigation uses them to rebuild the import
+        form (see :ref:`pagination`).
+
+        The default returns the submitted value of every field declared on
+        the import form. Override this to leave out a value which should not
+        be stored in the session, for example because it is sensitive or
+        large.
+
+        On page navigation a field which is left out is cleaned as if it had
+        not been submitted: a required field is absent from the form's
+        ``cleaned_data``, and an optional field holds its empty value. Do not
+        leave out a value which ``get_confirm_form_initial()`` copies to the
+        confirm form, because it would be lost on every page after the first.
+
+        The ``format`` and ``resource`` values are always stored, whatever
+        this method returns.
+        """
+        return {
+            name: request.POST.getlist(name)
+            for name in (import_form.add_prefix(f) for f in import_form.fields)
+            if name in request.POST
+        }
+
     def _save_pagination_metadata(
         self,
         request,
@@ -689,6 +810,19 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
         if not tmp_storage_name or session is None:
             return
         self._evict_pagination_metadata(request)
+        # QueryDict.setlist() would split a bare string into characters.
+        form_data = {
+            name: [values] if isinstance(values, str) else list(values)
+            for name, values in self.get_import_preview_form_data(
+                request, import_form
+            ).items()
+        }
+        # Page navigation needs these two whatever the hook returned: without
+        # them the rebuilt form is unbound, or selects the first resource.
+        for field_name in ("format", "resource"):
+            name = import_form.add_prefix(field_name)
+            if name in request.POST:
+                form_data[name] = request.POST.getlist(name)
         session[self._pagination_session_key(tmp_storage_name)] = {
             # TempFolderStorage names are absolute paths, so keep the full
             # name here: only the basename travels in the URL.
@@ -699,13 +833,8 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
             # Only the ImportForm's own submitted values (no CSRF token, no
             # uploaded file), so that page navigation can rebuild a bound
             # ImportForm carrying any extra fields the subclass declared.
-            "form_data": {
-                name: request.POST.getlist(name)
-                for name in (import_form.add_prefix(f) for f in import_form.fields)
-                if name in request.POST
-            },
+            "form_data": form_data,
         }
-        session.modified = True
 
     def _evict_pagination_metadata(self, request):
         # Drop entries left by earlier uploads (abandoned previews, retries
@@ -721,7 +850,6 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
         for key in list(session.keys()):
             if key.startswith(prefix):
                 del session[key]
-                session.modified = True
 
     def _get_pagination_metadata(self, request, tmp_storage_name):
         session = getattr(request, "session", None)
@@ -734,13 +862,13 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
         if not tmp_storage_name or session is None:
             return
         session.pop(self._pagination_session_key(tmp_storage_name), None)
-        session.modified = True
 
-    def get_preview_result_for_pagination(
+    def get_preview_result(
         self,
         resource,
         dataset,
         *,
+        tmp_storage_name="",
         original_file_name="",
         user=None,
         **imp_kwargs,
@@ -750,12 +878,23 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
 
         Produce the dry-run :class:`~import_export.results.Result` rendered
         on the import preview. Called once on the upload POST and again on
-        every page-navigation GET. ``user`` is the requesting user, passed
-        to ``import_data()``. ``imp_kwargs`` is the dict returned by
+        every page-navigation GET.
+
+        ``tmp_storage_name`` is the name of the temporary storage holding the
+        uploaded file, the same on the upload and on every page navigation.
+        See :ref:`pagination` for what the name contains and how to use it as
+        a cache key. ``original_file_name`` is the name of the uploaded file,
+        passed to ``import_data()`` as ``file_name``. ``user`` is the
+        requesting user, passed to ``import_data()``. ``imp_kwargs`` is the
+        dict returned by
         :meth:`~import_export.admin.ImportMixin.get_import_data_kwargs` for
-        the request. Override this to cache the Result keyed by the
-        temporary-file name and avoid re-running the dry-run on every
-        page click. The default implementation runs a full dry-run on
+        the request.
+
+        Override this to cache the Result keyed by ``tmp_storage_name`` and
+        avoid re-running the dry-run on every page click. On a
+        page-navigation GET the temporary file has already been read and
+        parsed before this method is called, so a cache skips the dry-run but
+        not the parsing. The default implementation runs a full dry-run on
         each call.
         """
         return resource.import_data(
@@ -799,7 +938,6 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
             page_number = (
                 self._parse_non_negative_int(request.GET.get("page"), default=1) or 1
             )
-        context["preview_page_size"] = page_size
         context["preview_page"] = paginator.get_page(page_number)
 
     def _is_preview_pagination_request(self, request):
@@ -872,7 +1010,8 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
         # Built through create_import_form() so a subclass adding fields
         # there sees the same form on page 2+ as on the upload POST. That
         # hook reads request.POST, so hand it the stored values for the
-        # duration of the call; FILES is empty on a GET anyway.
+        # duration of the call; FILES is empty on a GET anyway. The method
+        # stays "GET", which the create_import_form() docstring spells out.
         original_post = request.POST
         request.POST = form_data
         try:
@@ -883,12 +1022,16 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
         # Clean it anyway: Django still populates cleaned_data for every
         # field which did validate, which is what the hooks above read. A
         # custom clean() indexing cleaned_data["import_file"] raises here
-        # rather than adding an error, so swallow that too.
+        # rather than adding an error. Carry on with the partial cleaned_data
+        # rather than fail a page which rendered on upload, but log loudly
+        # enough that an unrelated bug in the form's validation is not hidden.
         try:
             pagination_form.is_valid()
         except Exception:
-            logger.debug(
-                "import form clean() failed on preview pagination", exc_info=True
+            logger.warning(
+                "import form validation raised on preview page navigation; "
+                "there is no uploaded file on this request",
+                exc_info=True,
             )
 
         res_kwargs = self.get_import_resource_kwargs(
@@ -903,22 +1046,20 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
         imp_kwargs = self.get_import_data_kwargs(
             request=request, form=pagination_form, **kwargs
         )
-        original_file_name = metadata.get("original_file_name", "")
-        result = self.get_preview_result_for_pagination(
-            resource,
-            dataset,
-            original_file_name=original_file_name,
+        imp_kwargs.update(
+            tmp_storage_name=tmp_storage.name,
+            original_file_name=metadata.get("original_file_name", ""),
             user=request.user,
-            **imp_kwargs,
         )
+        result = self.get_preview_result(resource, dataset, **imp_kwargs)
         context["result"] = result
         context["preview_query_base"] = urlencode(
             {"import_file_name": os.path.basename(tmp_storage.name)}
         )
 
         if not result.has_errors() and not result.has_validation_errors():
-            context["confirm_form"] = self.create_confirm_form(
-                request, import_form=pagination_form
+            context["confirm_form"] = self._create_signed_confirm_form(
+                request, pagination_form, tmp_storage.name
             )
 
         return [resource]

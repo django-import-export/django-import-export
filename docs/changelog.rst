@@ -23,6 +23,8 @@ Enhancements
 - ``ForeignKeyWidget``, ``CachedForeignKeyWidget`` and ``ManyToManyWidget`` now accept the related model as an ``"app_label.ModelName"`` string, resolved via the app registry (`2202 <https://github.com/django-import-export/django-import-export/issues/2202>`_)
 - Refactor bulk updates to use attribute not field (`2145 <https://github.com/django-import-export/django-import-export/issues/2145>`_)
 - Paginate the admin import preview (`2148 <https://github.com/django-import-export/django-import-export/issues/2148>`_)
+- Added :meth:`~import_export.admin.ImportMixin.get_import_preview_form_data` to control which import form values are held in the session during the import preview (`2230 <https://github.com/django-import-export/django-import-export/issues/2230>`_)
+- Pass ``tmp_storage_name`` to :meth:`~import_export.admin.ImportMixin.get_preview_result` so that an override can cache the import preview result (`2229 <https://github.com/django-import-export/django-import-export/issues/2229>`_)
 
 Fixes
 #####
@@ -66,6 +68,13 @@ Performance
 
 i18n
 ####
+
+4.4.7 (2026-12-09)
+-------------------
+
+- Fixed a security issue where a staff user with import permission could cause the Admin import confirmation step to read, import and remove a file in temporary storage which was not issued to them, by submitting a crafted ``import_file_name``.
+  See :ref:`release notes <release_notes_signed_import_file_name>` for details and upgrade notes.
+  (`GHSA-vf4g-4fvh-jffc <https://github.com/django-import-export/django-import-export/security/advisories/GHSA-vf4g-4fvh-jffc>`_)
 
 4.4.6 (2026-11-19)
 -------------------
