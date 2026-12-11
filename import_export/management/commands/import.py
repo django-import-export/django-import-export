@@ -101,6 +101,17 @@ class Command(BaseCommand):
                         self.style.ERROR(f"Line number: {line} - {repr(error.error)}")
                     )
             sys.exit(1)
+        elif result.has_validation_errors():
+            self.stderr.write(self.style.ERROR("Import validation errors!"))
+            for invalid_row in result.invalid_rows:
+                for field, messages in invalid_row.error_dict.items():
+                    self.stderr.write(
+                        self.style.ERROR(
+                            f"Line number: {invalid_row.number} - "
+                            f"{field}: {'; '.join(messages)}"
+                        )
+                    )
+            sys.exit(1)
         else:
             success_message = (
                 "Import finished: {} new, {} updated, {} deleted and {} skipped {}."

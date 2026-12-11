@@ -23,6 +23,13 @@ Some book updat,,test@example.com,0,,,10.50,,1
 """
 
 
+CSV_CONTENT_WITH_VALIDATION_ERRORS = """\
+id,name,published
+1,Valid book,2026-01-02
+2,Invalid book,not-a-date
+"""
+
+
 class BookResourceWithError(ModelResource):
     def before_import(self, *args, **kwargs):
         raise Exception("Import base errors")
@@ -137,6 +144,28 @@ class ImportCommandTest(TestCase):
 
         assert "Import errors!" in self.err.getvalue()
         self.assertEqual(Book.objects.count(), 0)
+
+    def test_import_command_validation_errors(self):
+        # issue 2244: rows rejected by field validation must not be reported
+        # as a successful import
+        with tempfile.NamedTemporaryFile(mode="w+", suffix=".csv") as tmp_csv:
+            tmp_csv.write(CSV_CONTENT_WITH_VALIDATION_ERRORS)
+            tmp_csv.seek(0)
+            with self.assertRaises(SystemExit) as cm:
+                call_command(
+                    "import",
+                    "core.Book",
+                    tmp_csv.name,
+                    stdout=self.out,
+                    stderr=self.err,
+                    interactive=False,
+                )
+
+        self.assertEqual(cm.exception.code, 1)
+        err = self.err.getvalue()
+        self.assertIn("Import validation errors!", err)
+        self.assertIn("Line number: 2 - published:", err)
+        self.assertNotIn("Import finished", err)
 
     def test_import_command_with_base_errors(self):
         with tempfile.NamedTemporaryFile(mode="w+", suffix=".csv") as tmp_csv:
