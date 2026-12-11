@@ -85,6 +85,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Supports atomic operations for data integrity
 - Rollback capabilities on import errors
 
+**Translations**
+- Translate only strings rendered to the user at request time (templates, form labels, admin messages, validation errors): pass the literal msgid to `_()` and interpolate afterwards, e.g. `_("Imported %s rows") % count`
+- Leave strings that outlive the request as plain English with no `_()`: logger output and anything stored in the database, such as the `LogEntry` change message `"%s through import_export"`. A stored translation would freeze the importing user's language for every later reader (issue 2220)
+
 **Instance Loading**
 - Pluggable instance loaders for different update strategies
 - Default loaders handle create/update logic based on primary keys
