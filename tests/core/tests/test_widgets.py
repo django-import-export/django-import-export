@@ -817,6 +817,26 @@ class ForeignKeyWidgetTest(TestCase):
     def test_clean_empty(self):
         self.assertEqual(self.widget.clean(""), None)
 
+    def test_clean_none(self):
+        self.assertEqual(self.widget.clean(None), None)
+
+    def test_clean_numeric_zero(self):
+        widget = widgets.ForeignKeyWidget(Author, field="name")
+        author = Author.objects.create(name="0")
+        for value in (0, "0"):
+            with self.subTest(value=value):
+                self.assertEqual(widget.clean(value), author)
+
+    def test_clean_numeric_zero_pk(self):
+        author = Author.objects.create(pk=0, name="Zero")
+        for value in (0, 0.0):
+            with self.subTest(value=value):
+                self.assertEqual(self.widget.clean(value), author)
+
+    def test_clean_numeric_zero_missing(self):
+        with self.assertRaises(Author.DoesNotExist):
+            self.widget.clean(0)
+
     def test_render(self):
         self.assertEqual(self.widget.render(self.author), self.author.pk)
 
@@ -949,6 +969,24 @@ class CachedForeignKeyWidgetTest(TestCase):
 
     def test_clean_empty(self):
         self.assertEqual(self.widget.clean(""), None)
+
+    def test_clean_none(self):
+        self.assertEqual(self.widget.clean(None), None)
+
+    def test_clean_numeric_zero(self):
+        widget = widgets.CachedForeignKeyWidget(Author, field="name")
+        author = Author.objects.create(name="0")
+        for value in (0, "0"):
+            with self.subTest(value=value):
+                self.assertEqual(widget.clean(value), author)
+
+    def test_clean_numeric_zero_pk(self):
+        author = Author.objects.create(pk=0, name="Zero")
+        self.assertEqual(self.widget.clean(0), author)
+
+    def test_clean_numeric_zero_missing(self):
+        with self.assertRaises(Author.DoesNotExist):
+            self.widget.clean(0)
 
     def test_render(self):
         self.assertEqual(self.widget.render(self.author), self.author.pk)

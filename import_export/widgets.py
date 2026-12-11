@@ -803,7 +803,7 @@ class ForeignKeyWidget(RelatedModelWidgetMixin, Widget):
         :raises: ``ObjectDoesNotExist`` if no valid instance can be found.
         """
         val = super().clean(value)
-        if val:
+        if val or (isinstance(val, (int, float)) and not isinstance(val, bool)):
             if self.use_natural_foreign_keys:
                 return self.get_instance_by_natural_key(value)
             else:
