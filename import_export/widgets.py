@@ -1057,7 +1057,9 @@ class ManyToManyWidget(RelatedModelWidgetMixin, Widget):
             QuerySet
             if no value provided.
         """
-        if not value:
+        if not value and (
+            isinstance(value, bool) or not isinstance(value, (int, float))
+        ):
             return self.model.objects.none()
         queryset = self.get_queryset(value, row, **kwargs)
         if isinstance(value, (float, int)):
