@@ -1,7 +1,7 @@
 from unittest import mock
 from unittest.mock import PropertyMock, patch
 
-from core.admin import BookAdmin, EBookResource, ImportMixin
+from core.admin import AuthorAdmin, BookAdmin, EBookResource, ImportMixin
 from core.models import Author, Book, Parent
 from core.tests.admin_integration.mixins import AdminTestMixin
 from django.contrib.admin.models import DELETION, LogEntry
@@ -15,6 +15,7 @@ from django.utils.translation import gettext_lazy as _
 from import_export.admin import ExportMixin
 from import_export.formats import base_formats
 from import_export.resources import ModelResource
+from import_export.results import RowResult
 from import_export.tmp_storages import MediaStorage, TempFolderStorage
 
 
@@ -397,6 +398,45 @@ class ImportLogEntryTest(AdminTestMixin, TestCase):
         ):
             self._post_url_response(self.book_process_import_url, data, follow=True)
         self.assertEqual(0, LogEntry.objects.count())
+
+    def _confirm_author_import(self):
+        response = self._do_import_post("/admin/core/author/import/", "authors.csv")
+        self.assertEqual(response.status_code, 200)
+        data = response.context["confirm_form"].initial
+        self._prepend_form_prefix(data)
+        with self.assertLogs("import_export.admin", "WARNING") as cm:
+            self._post_url_response(
+                "/admin/core/author/process_import/", data, expected_status_code=302
+            )
+        self.assertEqual(1, Author.objects.count())
+        self.assertIn("core.Author", cm.output[0])
+
+    @patch.object(Author, "__str__", lambda self: None)
+    def test_import_log_entry_str_returns_none(self):
+        # issue 2241
+        self._confirm_author_import()
+        self.assertEqual(0, LogEntry.objects.count())
+
+    @patch.object(Author, "__str__", side_effect=ValueError, autospec=True)
+    def test_import_log_entry_str_raises(self, mock_str):
+        self._confirm_author_import()
+        self.assertEqual(0, LogEntry.objects.count())
+
+    def test_import_log_entry_str_fails_for_some_rows(self):
+        authors = [Author.objects.create(name=n) for n in ("a", "bad", "c")]
+        with patch.object(
+            Author, "__str__", lambda self: None if self.name == "bad" else self.name
+        ):
+            with self.assertLogs("import_export.admin", "WARNING") as cm:
+                AuthorAdmin(Author, AdminSite())._create_log_entries(
+                    self.user.pk, {RowResult.IMPORT_TYPE_NEW: authors}
+                )
+        self.assertEqual(1, len(cm.output))
+        self.assertIn(f"core.Author pk={authors[1].pk}", cm.output[0])
+        self.assertEqual(
+            ["a", "c"],
+            sorted(LogEntry.objects.values_list("object_repr", flat=True)),
+        )
 
 
 @override_settings(IMPORT_EXPORT_SKIP_ADMIN_CONFIRM=True)
