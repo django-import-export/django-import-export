@@ -404,10 +404,12 @@ class ImportLogEntryTest(AdminTestMixin, TestCase):
         self.assertEqual(response.status_code, 200)
         data = response.context["confirm_form"].initial
         self._prepend_form_prefix(data)
-        self._post_url_response(
-            "/admin/core/author/process_import/", data, expected_status_code=302
-        )
+        with self.assertLogs("import_export.admin", "WARNING") as cm:
+            self._post_url_response(
+                "/admin/core/author/process_import/", data, expected_status_code=302
+            )
         self.assertEqual(1, Author.objects.count())
+        self.assertIn("core.Author", cm.output[0])
 
     @patch.object(Author, "__str__", lambda self: None)
     def test_import_log_entry_str_returns_none(self):
@@ -425,10 +427,12 @@ class ImportLogEntryTest(AdminTestMixin, TestCase):
         with patch.object(
             Author, "__str__", lambda self: None if self.name == "bad" else self.name
         ):
-            with self.assertLogs("import_export.admin", "WARNING"):
+            with self.assertLogs("import_export.admin", "WARNING") as cm:
                 AuthorAdmin(Author, AdminSite())._create_log_entries(
                     self.user.pk, {RowResult.IMPORT_TYPE_NEW: authors}
                 )
+        self.assertEqual(1, len(cm.output))
+        self.assertIn(f"core.Author pk={authors[1].pk}", cm.output[0])
         self.assertEqual(
             ["a", "c"],
             sorted(LogEntry.objects.values_list("object_repr", flat=True)),
