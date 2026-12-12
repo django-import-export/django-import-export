@@ -164,8 +164,14 @@ class _ParseDateTimeMixin:
         )
 
     def _within_tolerance(self, value, other):
-        delta = abs(self._as_datetime(value) - self._as_datetime(other))
-        return delta <= self.rounding_tolerance
+        value = self._as_datetime(value)
+        other = self._as_datetime(other)
+        delta = value - other
+        # Python subtracts wall times when both datetimes share a tzinfo
+        # object, even when a DST transition changes the UTC offset.
+        if value.tzinfo is other.tzinfo and timezone.is_aware(value):
+            delta += other.utcoffset() - value.utcoffset()
+        return abs(delta) <= self.rounding_tolerance
 
     @staticmethod
     def _as_datetime(value):
