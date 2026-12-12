@@ -369,6 +369,16 @@ class DateTimeWidgetTest(TestCase):
         self.assertTrue(widget.is_equal(persisted, persisted))
 
     @override_settings(USE_TZ=True, TIME_ZONE="Europe/London")
+    def test_is_equal_distinguishes_repeated_hour_in_same_zone(self):
+        widget = widgets.DateTimeWidget(format="%Y-%m-%d %H:%M:%S %z")
+        first = datetime(2024, 10, 27, 1, 30, tzinfo=ZoneInfo("Europe/London"))
+        second = first.replace(fold=1)
+
+        self.assertFalse(widget.is_equal(first, second))
+        self.assertFalse(widget.is_equal(second, first))
+        self.assertTrue(widget.is_equal(second, second.astimezone(ZoneInfo("UTC"))))
+
+    @override_settings(USE_TZ=True, TIME_ZONE="Europe/London")
     def test_is_equal_during_dst_fold(self):
         """
         01:30 on 27 Oct 2024 occurs twice in Europe/London.  Comparing aware
