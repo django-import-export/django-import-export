@@ -12,7 +12,7 @@ import tablib
 from core.models import Author, Book, Category
 from django.apps import apps
 from django.db import connection
-from django.test import TestCase
+from django.test import TestCase, skipUnlessDBFeature
 from django.test.utils import CaptureQueriesContext, override_settings
 from django.utils import timezone
 
@@ -827,6 +827,7 @@ class ForeignKeyWidgetTest(TestCase):
             with self.subTest(value=value):
                 self.assertEqual(widget.clean(value), author)
 
+    @skipUnlessDBFeature("allows_auto_pk_0")
     def test_clean_numeric_zero_pk(self):
         author = Author.objects.create(pk=0, name="Zero")
         for value in (0, 0.0):
@@ -980,6 +981,7 @@ class CachedForeignKeyWidgetTest(TestCase):
             with self.subTest(value=value):
                 self.assertEqual(widget.clean(value), author)
 
+    @skipUnlessDBFeature("allows_auto_pk_0")
     def test_clean_numeric_zero_pk(self):
         author = Author.objects.create(pk=0, name="Zero")
         self.assertEqual(self.widget.clean(0), author)
