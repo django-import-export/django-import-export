@@ -1096,6 +1096,19 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
                 )
 
     def _create_log_entry(self, user_pk, rows, import_type, action_flag):
+        loggable = []
+        for instance in rows:
+            try:
+                str(instance)
+            except Exception:
+                logger.warning(
+                    "No log entry for %s pk=%s: str() failed",
+                    instance._meta.label,
+                    instance.pk,
+                )
+            else:
+                loggable.append(instance)
+        rows = loggable
         if len(rows) > 0:
             LogEntry.objects.log_actions(
                 user_pk,
