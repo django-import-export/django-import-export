@@ -34,6 +34,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Update documentation for releases**:
   - `docs/changelog.rst`: Add entries for new releases with format "X.Y.Z (unreleased)" or "X.Y.Z (YYYY-MM-DD)"
   - `docs/release_notes.rst`: Document breaking changes, deprecations, and migration guides
+    - Every user-visible change gets a changelog entry. Add a release note as well when existing user code, data or configuration can behave differently after upgrading, even if the change is a bug fix. Examples: a public method, argument, attribute or setting is removed, renamed or has a new signature; a widget's `clean()` or `render()` returns a different value for the same input; an import saves, skips or rejects rows differently; an error is raised where there was none before.
+    - A changelog entry alone is enough for new opt-in features, and for fixes to behaviour nobody could have relied on (a crash, an unhandled exception).
+    - A release note says what changed, who is affected and what they need to do. Put it under "Breaking changes" or "Deprecations" for the release.
   - Follow existing format with bullet points, PR references like ``(`XXXX <https://github.com/django-import-export/django-import-export/pull/XXXX>`_)`` (no `#` before the number; link the issue instead of the PR where that is more useful)
   - Include deprecation warnings with version numbers for when features will be removed
 
