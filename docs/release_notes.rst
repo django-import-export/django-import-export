@@ -67,6 +67,13 @@ Breaking changes
   See `issue 2006 <https://github.com/django-import-export/django-import-export/issues/2006>`_ and
   `PR 2197 <https://github.com/django-import-export/django-import-export/pull/2197>`_.
 
+* :class:`~import_export.widgets.DurationWidget` now raises ``ValueError`` for any imported value which is
+  neither empty nor a parseable duration.  Previously, unparseable strings were silently imported as ``None``,
+  and the number ``0`` was treated as empty while other numbers raised.  Numeric input is now interpreted as
+  seconds, mirroring how a numeric string parses.  If any of your imports relied on the previous (silent)
+  behaviour, review them.
+  See `issue 2227 <https://github.com/django-import-export/django-import-export/issues/2227>`_.
+
 * This release fixes an issue with form field name clashes (see `2108
   <https://github.com/django-import-export/django-import-export/pull/2108>`_).
 
@@ -150,10 +157,121 @@ Breaking changes
   (see `issue 2018 <https://github.com/django-import-export/django-import-export/issues/2018>`_).
   A ``rounding_tolerance`` of one millisecond absorbs spreadsheet rounding; differences of one millisecond or more
   which the widget's format or a native export preserves continue to be detected as changes.
+  Additionally, :class:`~import_export.widgets.DateWidget` now converts ``datetime`` instances (such as those
+  returned by openpyxl for date cells) to ``date`` instances in the project's default timezone.
+  :class:`~import_export.widgets.DateTimeWidget` and :class:`~import_export.widgets.TimeWidget` similarly coerce
+  ``date`` and ``datetime`` inputs respectively
+  (see `issue 2195 <https://github.com/django-import-export/django-import-export/issues/2195>`_).
 
   :class:`~import_export.widgets.ManyToManyWidget` now implements the related-object comparison which was previously
   inline in ``skip_row()``.  Behaviour is unchanged, but if you have overridden ``skip_row()`` you may be able to
   simplify it by calling ``field.widget.is_equal()`` instead.
+
+* The Admin import confirmation screen now paginates the preview instead of rendering every row of the
+  upload (`PR 2161 <https://github.com/django-import-export/django-import-export/pull/2161>`_).
+
+  Uploads of more than 100 rows now show the first 100 with ``Previous`` / ``Next`` navigation above the
+  table.  This affects the dry-run preview, the validation-error preview and the critical-error preview.
+  The import engine is unchanged: the dry-run still processes the whole file and confirming still imports
+  every row.
+
+  Page navigation is a ``GET`` request which re-runs the dry-run against the temporary file, so for very
+  large uploads page changes may be noticeably slower than a single render.  The dry-run on upload and on
+  every page navigation goes through
+  :meth:`~import_export.admin.ImportMixin.get_preview_result`; override it to cache the
+  result, keyed by its ``tmp_storage_name`` argument (see :ref:`pagination` for what the name contains and how
+  to use it as a cache key).  The preview uses the ``ModelAdmin``'s ``paginator`` class.
+
+  A ``tmp_storage_name``, ``original_file_name`` or ``user`` key returned by
+  :meth:`~import_export.admin.ImportMixin.get_import_data_kwargs` is overridden by the admin on the preview, so
+  rename it if you rely on it.
+
+  The ``import.html`` template now iterates ``preview_page`` and falls back to ``result.valid_rows`` /
+  ``result.invalid_rows`` / ``result.row_errors`` when it is absent, so a subclass which overrides
+  ``import_action()`` and builds its own ``result`` still renders every row.  The pagination navigation lives
+  in a new ``admin/import_export/preview_pagination.html`` template.
+
+  The upload form's values are held in the user's session (keyed per ``ModelAdmin``) while the preview is
+  open, so that a custom ``ImportForm`` sees the same ``cleaned_data`` on every page.  On page navigation
+  there is no uploaded file: a custom ``clean()`` should use ``self.cleaned_data.get("import_file")``.
+  Override :meth:`~import_export.admin.ImportMixin.get_import_preview_form_data` to keep a value out of
+  the session.  See :ref:`pagination`.
+
+  **Migration**: to restore the v4 behaviour of rendering every row on one page, set::
+
+    IMPORT_EXPORT_PREVIEW_PAGE_SIZE = None
+
+  The page size can also be set per ``ModelAdmin`` with the ``import_preview_page_size`` attribute
+  (``None`` disables pagination for that ``ModelAdmin`` only), or computed by overriding
+  :meth:`~import_export.admin.ImportMixin.get_import_preview_page_size`.
+  See :ref:`import_export_preview_page_size`.
+
+* **Export form selected items.**  This affects custom export forms, custom ``export_items`` fields, code that
+  processes ``form.cleaned_data["export_items"]``, and overrides of ``get_export_queryset()``.
+
+  Selected items are now validated by :class:`~import_export.forms.ExportItemsField`, a subclass of Django's
+  ``ModelMultipleChoiceField``.  Validation is restricted to the submitted primary keys within the export queryset,
+  instead of loading every primary key in that queryset.  Malformed submitted values, values containing null
+  characters and invalid UUIDs now report Django's own messages instead of ``Select a valid choice``.  The exact
+  wording depends on the Django version.  A malformed value for an integer primary key reports
+  ``“abc” is not a valid value.``  An invalid UUID reports the same on Django 6.0 and later, and
+  ``“abc” is not a valid UUID.`` on Django 5.2.  Values containing null characters report
+  ``Null characters are not allowed.``
+
+  As a result:
+
+  * :class:`~import_export.forms.ExportForm` and :class:`~import_export.forms.SelectableFieldsExportForm` accept a
+    new keyword-only ``queryset`` argument: ``ExportForm(formats, resources, *, queryset=None, **kwargs)``.
+    It is for instantiating the form directly; the admin does not pass it.  It must be a ``QuerySet`` of model
+    instances; anything that is not a ``QuerySet`` raises ``ImproperlyConfigured``.  A ``values()`` or
+    ``values_list()`` queryset passes that check but is not supported.  The admin converts ``values()`` querysets
+    itself (see ``get_export_queryset()`` below).  A custom ``__init__()`` that accepts ``queryset`` should pass
+    it on to ``super().__init__()``.  For any export form class, the admin sets the ``export_items`` queryset
+    after the form's ``__init__()``: the export view validates the submitted selection against
+    ``get_export_queryset(request)``, and the export admin action renders the form with the action's queryset.
+    The admin also adds an :class:`~import_export.forms.ExportItemsField` when exporting selected items with a
+    form that declares none.  A queryset declared on the field or set in ``__init__()`` is therefore replaced:
+    narrow the selection in ``get_export_queryset()`` or ``clean_export_items()`` instead.  If you instantiate the
+    form directly, supply a queryset when validating selected items.  Validating a non-empty selection raises
+    ``ImproperlyConfigured`` when the ``export_items`` field has no queryset, which is the default when none is
+    supplied.
+  * When a queryset is supplied, ``form.cleaned_data["export_items"]`` now contains a ``QuerySet`` of selected
+    model instances instead of a list of primary key strings.  Submitted primary keys are deduplicated, and
+    their submission order is not preserved.  The result follows the queryset's ordering, where defined.
+    Without a queryset, an empty selection is accepted and returns an empty list.  Custom
+    ``clean_export_items()`` methods should preserve this return contract.  In the admin, whatever
+    ``clean_export_items()`` returns is filtered against the export queryset, as in v4, so the export never
+    includes rows outside that queryset, except for the window function and ``DISTINCT ON`` querysets described
+    below.  A list of primary keys, ``to_field_name`` values or model instances is also accepted.  A returned
+    ``QuerySet`` is reduced to its ``to_field_name`` column when one is set; otherwise it is used as is in a
+    ``pk__in`` subquery, as in v4, so it must select a single column of primary keys (a ``values()`` queryset with
+    no fields counts, as Django reduces it to the primary key).  The exported rows are read from the export
+    queryset, so the ordering, annotations and ``values()`` shape of a returned ``QuerySet`` are not kept.
+  * :meth:`~import_export.admin.ExportMixin.get_export_queryset` must return a ``QuerySet`` when exporting
+    selected items, otherwise ``ImproperlyConfigured`` is raised.  Other iterables, such as a list, still work
+    when exporting without a selection.  Querysets produced by ``values()`` work; ``values_list()`` querysets
+    used directly for export are not supported (they export blank rows, as before).  Exporting a selection is
+    not supported for:
+
+    * Sliced querysets and querysets combined with ``union()``, ``intersection()`` or ``difference()``.  The
+      export page and an export without a selection work; exporting a selection fails, as it did before, without
+      exporting rows outside the queryset.
+    * Querysets that use window functions or ``DISTINCT ON``.  Validation adds a filter on the submitted keys,
+      which changes which rows satisfy the window or the ``DISTINCT ON``, so a crafted key from outside the
+      queryset can be accepted.
+
+  * If your custom form declares ``export_items``, use :class:`~import_export.forms.ExportItemsField` or a
+    subclass, or inherit the field from :class:`~import_export.forms.ExportForm`.  Its ``to_field_name``, if set,
+    must name a unique field of the model or an annotation with unique values defined in the ModelAdmin's
+    ``get_queryset()``: every row sharing a selected value is exported.  An annotation added only in
+    ``get_export_queryset()``, or one on a ``values()`` export queryset, is not supported.  For a one-to-one
+    field, use its ``attname`` (``user_id``): naming the relation itself (``user``) rejects valid selections, and
+    relation lookups such as ``user__id`` are not supported.  Declaring ``export_items`` with another field type
+    raises ``ImproperlyConfigured`` when the form is given a ``queryset`` argument, and in the admin for any
+    export form class.
+
+  See `issue 2189 <https://github.com/django-import-export/django-import-export/issues/2189>`_ and
+  `PR 2190 <https://github.com/django-import-export/django-import-export/pull/2190>`_.
 
 Removed deprecations
 """"""""""""""""""""
@@ -200,6 +318,134 @@ Deprecations
   Use :meth:`~import_export.resources.Resource.get_user_visible_import_fields` for import contexts and
   :meth:`~import_export.resources.Resource.get_user_visible_export_fields` for export contexts instead.
   This change ensures that import and export operations show their respective field sets correctly in admin forms.
+
+v4.4.7
+------
+
+.. _release_notes_signed_import_file_name:
+
+* This release patches a security issue in the Admin import confirmation step.
+
+  When import confirmation is enabled (the default), the uploaded file is written to temporary storage and its name
+  is passed to the browser in a hidden ``import_file_name`` field of the confirmation form.  Previously, the name
+  submitted with the confirmation was used without checking that it had been issued to the user.  A staff user with
+  import permission could submit a different name, causing a file which they did not upload to be read, imported
+  (if it could be parsed in the selected format) and then removed.
+
+  The impact depends on the temporary storage class:
+
+  * :class:`~import_export.tmp_storages.TempFolderStorage` (the default): any file in the system temporary
+    directory which the web process can access, if its name is known.
+  * :class:`~import_export.tmp_storages.CacheStorage`: only another pending import, if its randomly generated name
+    is known.
+  * :class:`~import_export.tmp_storages.MediaStorage`: any file directly inside the storage's ``MEDIA_FOLDER``, if
+    its name is known.  With the default folder (``django-import-export``) this is only another pending import.
+    If you have changed ``MEDIA_FOLDER``, other files in that folder were exposed (with ``MEDIA_FOLDER=None``, the
+    files at the root of the storage).
+
+  The fix is as follows:
+
+  * The ``import_file_name`` value in the confirmation form is now signed using Django's
+    `cryptographic signing <https://docs.djangoproject.com/en/stable/topics/signing/>`_, and is only accepted by
+    :meth:`~import_export.admin.ImportMixin.process_import` for the user who uploaded the file and the model it was
+    uploaded for, and for one day after the upload.  Any other value is rejected: no file is read or removed, the user is returned to the import
+    form with an error message, and a warning is logged to the ``django.security.import_export`` logger.
+  * :class:`~import_export.tmp_storages.TempFolderStorage` now creates files with a ``django-import-export-``
+    prefix, always resolves names inside the temporary directory, and raises ``SuspiciousFileOperation`` for a name
+    which does not have the prefix.
+
+  All users are advised to upgrade.  Things to be aware of when upgrading:
+
+  * An import which was uploaded before the upgrade and has not yet been confirmed cannot be confirmed afterwards.
+    The file has to be uploaded again.  During a rolling deployment, a confirmation which is handled by a server
+    running the previous version will fail, and the file has to be uploaded again.
+  * An import now has to be confirmed within one day of the file being uploaded, otherwise the file has to be
+    uploaded again.  The time limit can be changed, or disabled with ``None``, using the
+    :attr:`~import_export.admin.ImportMixin.import_file_name_max_age` attribute of your admin class (a number of
+    seconds).  Note that :class:`~import_export.tmp_storages.CacheStorage` already removes files after one day.
+  * Code or tests which POST to ``process_import()`` with a hand-built ``import_file_name`` no longer work.  Use
+    the value from the confirmation form returned by ``import_action()`` instead.
+  * The submitted ``import_file_name`` is now an opaque signed value.  Code which reads it from ``request.POST``,
+    or in the ``clean_import_file_name()`` or ``clean()`` method of a custom confirmation form, no longer receives
+    the name of the temporary file.  The name is available from ``cleaned_data`` of the confirmation form once the
+    base ``process_import()`` has verified it, for example in ``process_dataset()``.
+  * If you have overridden ``process_import()`` without calling the base implementation, your override does not
+    get this fix and will receive the signed value.  Review it against the new implementation.
+  * If you have overridden ``import_action()`` without calling the base implementation, the confirmation form which
+    it creates will be rejected, because the name it contains is not signed.  Review it against the new
+    implementation.
+  * If you call ``TempFolderStorage`` directly with your own file names, or have a subclass which creates its own
+    files but does not override ``get_full_path()``, those names now need the ``django-import-export-`` prefix
+    (see ``TempFolderStorage.FILE_PREFIX``).
+
+v4.4.6
+------
+
+.. _release_notes_pk_unchanged_on_update:
+
+* This release patches a potential data corruption issue that can occur in certain configurations.  It is related
+  to the issue :ref:`fixed in v4.4.2 <release_notes_force_insert_on_create>`, which did not cover rows classified
+  as updates.
+
+  Installations are potentially affected if all of the following are true:
+
+  1. ``import_id_fields`` identifies rows by a field other than the primary key.
+  2. The primary key is a writable field on the resource (this is the default for a ``ModelResource`` unless it
+     is removed using :attr:`~import_export.options.ResourceOptions.fields` or
+     :attr:`~import_export.options.ResourceOptions.exclude`, or declared ``readonly``).
+  3. The import file supplies a primary key column.
+
+  Previously, if a row matched an existing instance using ``import_id_fields`` but supplied a different primary key,
+  the primary key of the loaded instance was replaced with the value from the file before the instance was saved.
+  Django then updated the row which had that primary key, rather than the row which was loaded.  The values of the
+  loaded instance, including fields omitted from the import, were written over the other row, the loaded row was
+  left unchanged, and the import reported a successful update.  If no row had the supplied primary key, a copy of the
+  loaded instance was inserted instead.
+
+  This is a security issue where :meth:`~import_export.resources.Resource.get_queryset` is overridden to restrict
+  the rows a user may update (for example per-tenant or per-user filtering), or where the model's default manager
+  filters rows.  A user with import permission could overwrite a record outside their scope by supplying the
+  identifier of a record they can access, together with the primary key of a record they cannot.
+
+  The fix is that the primary key of an existing instance can no longer be changed by an import.  Such rows are now
+  reported as errors and are not saved.  Rows where the supplied primary key matches the loaded instance, and
+  rows which do not supply a primary key, are unaffected.  All users are advised to upgrade.
+
+  A primary key column which is present but empty is treated as not having been supplied, so the loaded instance is
+  updated.  Previously such a row was inserted as a copy of the loaded instance.
+
+  The imported primary key is compared with the existing value in Python, after both have been converted by the
+  model field.  If your database treats two different values as equal (for example a text primary key with a
+  case-insensitive collation), a row which supplies the primary key in a different form is rejected.
+
+  Imports using :attr:`~import_export.options.ResourceOptions.use_bulk` did not overwrite the other row, because
+  Django rejected the batch, but these rows are now reported with the same error.
+
+  This release also extends both this fix and the :ref:`v4.4.2 fix <release_notes_force_insert_on_create>` to models
+  which use multi-table inheritance, where the primary key of each parent model is a separate attribute of the
+  instance:
+
+  - The primary key of a parent model can no longer be changed when an existing instance is updated.
+  - An instance classified as new can no longer update an existing row of a parent model.  Previously, if the import
+    supplied the primary key of a parent row which had no corresponding child row, the parent row was overwritten and
+    the import reported the row as new.  The insert is now forced for each parent model, so these rows are reported as
+    errors (``IntegrityError``).  This means that an import can no longer be used to create a child row for a parent
+    row which already exists.
+
+    With Django 5.0 and later, ``force_insert`` is passed to ``save()`` as a tuple of model classes for these models.
+    With earlier versions of Django, the existence of each parent row is checked with an additional query before the
+    instance is saved.
+
+  If you cannot upgrade, stop the primary key being written from the import file.  Either omit it from the resource
+  using the :attr:`~import_export.options.ResourceOptions.fields` or
+  :attr:`~import_export.options.ResourceOptions.exclude` options, or declare it as ``readonly``::
+
+    class BookResource(resources.ModelResource):
+        id = fields.Field(attribute="id", column_name="id", readonly=True)
+
+        class Meta:
+            model = Book
+            import_id_fields = ("name",)
 
 v4.4.4
 ------
@@ -258,6 +504,11 @@ v4.4.3
 
   If you import integers larger than the default limit into a field that can store them, raise the limit with
   ``sys.set_int_max_str_digits()``; the widget honours the configured value.
+
+  From v4.4.6, if the limit has been disabled with ``sys.set_int_max_str_digits(0)``, the widget applies the default
+  limit of 4300 digits.  In earlier releases every integer value was rejected in this case.
+  If you disabled the limit in order to import integers of more than 4300 digits, set an explicit limit which is
+  large enough for your data instead, for example ``sys.set_int_max_str_digits(10000)``.
 
   If you subclass :class:`~import_export.widgets.IntegerWidget` and override ``clean()``, you receive this fix
   automatically only if your override delegates to ``super().clean()``.  An override that reimplements the

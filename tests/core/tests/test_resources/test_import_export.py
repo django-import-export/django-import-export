@@ -3,11 +3,20 @@ from unittest.mock import patch
 
 import tablib
 from core.admin import UUIDBookResource
-from core.models import Author, Book, Category, EBook, NamedAuthor, UUIDBook
+from core.models import (
+    AudioBook,
+    Author,
+    Book,
+    Category,
+    EBook,
+    NamedAuthor,
+    UUIDBook,
+)
 from core.tests.resources import AuthorResource, BookResource
 from django.test import TestCase
+from django.utils import translation
 
-from import_export import exceptions, fields, resources, widgets
+from import_export import exceptions, fields, instance_loaders, resources, widgets
 from import_export.fields import Field
 from import_export.resources import ModelResource
 from import_export.results import RowResult
@@ -366,6 +375,18 @@ class ImportIdFieldsTestCase(TestCase):
         )
         self.assertEqual(target, str(res.base_errors[0].error))
 
+    def test_missing_headers_message_is_translated_to_spanish(self):
+        dataset = tablib.Dataset(
+            *[(self.book.pk, "Some book")], headers=["id", "wrong_name"]
+        )
+        with translation.override("es"):
+            res = self.resource.import_data(dataset, raise_errors=False)
+        self.assertEqual(
+            "Los siguientes campos están declarados en 'import_id_fields' pero "
+            "no están presentes en los encabezados del archivo: book_name",
+            str(res.base_errors[0].error),
+        )
+
     def test_missing_import_id_field_raises_exception(self):
         class TestBookResource(resources.ModelResource):
             class Meta:
@@ -385,6 +406,21 @@ class ImportIdFieldsTestCase(TestCase):
             "The following fields are declared in 'import_id_fields' "
             "but are not present in the resource fields: a, b",
             str(e.exception),
+        )
+
+    def test_missing_resource_fields_message_is_translated_to_spanish(self):
+        class TestBookResource(resources.ModelResource):
+            class Meta:
+                model = Book
+                import_id_fields = ("id", "a", "b")
+
+        dataset = tablib.Dataset(*[(self.book.pk, "Some book")], headers=["id", "name"])
+        with translation.override("es"):
+            res = TestBookResource().import_data(dataset, raise_errors=False)
+        self.assertEqual(
+            "Los siguientes campos están declarados en 'import_id_fields' pero "
+            "no están presentes en los campos del recurso: a, b",
+            str(res.base_errors[0].error),
         )
 
     def test_multiple_import_id_fields(self):
@@ -521,6 +557,493 @@ class ForceInsertOnCreateTestCase(TestCase):
         self.assertEqual(1, result.totals["update"])
         self.allowed.refresh_from_db()
         self.assertEqual("updated", self.allowed.name)
+
+
+class ForceInsertOnCreateInheritedModelTestCase(TestCase):
+    """
+    With multi-table inheritance, a row classified as "new" must not update an
+    existing row of the parent model, even if the import supplies the pk of a
+    parent row which has no corresponding child row.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.allowed = AudioBook.objects.create(
+            name="allowed", author_email="allowed@example.com", narrator="me"
+        )
+        self.forbidden = AudioBook.objects.create(
+            name="forbidden", author_email="forbidden@example.com", narrator="them"
+        )
+        # a parent row which has no child row
+        self.book = Book.objects.create(name="book", author_email="book@example.com")
+        allowed_pk = self.allowed.pk
+
+        class ScopedAudioBookResource(resources.ModelResource):
+            def get_queryset(self):
+                return AudioBook.objects.filter(pk=allowed_pk)
+
+            class Meta:
+                model = AudioBook
+                fields = ("id", "book_ptr", "name", "narrator")
+
+        self.resource = ScopedAudioBookResource()
+
+    def _assert_rejected(self, dataset, **kwargs):
+        result = self.resource.import_data(dataset, **kwargs)
+
+        self.assertTrue(result.has_errors())
+        self.assertEqual(RowResult.IMPORT_TYPE_ERROR, result.rows[0].import_type)
+        self.assertEqual(0, result.totals["new"])
+        self.assertEqual(0, result.totals["update"])
+        self.book.refresh_from_db()
+        self.assertEqual("book", self.book.name)
+        self.assertEqual("book@example.com", self.book.author_email)
+        self.forbidden.refresh_from_db()
+        self.assertEqual("forbidden", self.forbidden.name)
+        self.assertEqual("forbidden@example.com", self.forbidden.author_email)
+        self.assertEqual("them", self.forbidden.narrator)
+        self.assertEqual(3, Book.objects.count())
+        self.assertEqual(2, AudioBook.objects.count())
+
+    def test_create_does_not_overwrite_parent_only_row(self):
+        dataset = tablib.Dataset(headers=["id", "name", "narrator"])
+        dataset.append([self.book.pk, "overwritten", "x"])
+        self._assert_rejected(dataset)
+
+    def test_create_does_not_overwrite_parent_only_row_dry_run(self):
+        # the preview must not report the row as "new"
+        dataset = tablib.Dataset(headers=["id", "name", "narrator"])
+        dataset.append([self.book.pk, "overwritten", "x"])
+        self._assert_rejected(dataset, dry_run=True)
+
+    def test_create_does_not_overwrite_parent_only_row_using_parent_link(self):
+        # the parent pk is not supplied directly, but via the link to the parent
+        dataset = tablib.Dataset(headers=["book_ptr", "name", "narrator"])
+        dataset.append([self.book.pk, "overwritten", "x"])
+        self._assert_rejected(dataset)
+
+    def test_create_does_not_overwrite_existing_child_row(self):
+        dataset = tablib.Dataset(headers=["id", "name", "narrator"])
+        dataset.append([self.forbidden.pk, "overwritten", "x"])
+        self._assert_rejected(dataset)
+
+    def test_create_does_not_overwrite_existing_child_row_using_parent_link(self):
+        dataset = tablib.Dataset(headers=["book_ptr", "name", "narrator"])
+        dataset.append([self.forbidden.pk, "overwritten", "x"])
+        self._assert_rejected(dataset)
+
+    def test_create_without_pk_succeeds(self):
+        dataset = tablib.Dataset(headers=["name", "narrator"])
+        dataset.append(["brand new", "x"])
+        result = self.resource.import_data(dataset, raise_errors=True)
+
+        self.assertEqual(1, result.totals["new"])
+        self.assertEqual("x", AudioBook.objects.get(name="brand new").narrator)
+        self.assertEqual(4, Book.objects.count())
+        self.assertEqual(3, AudioBook.objects.count())
+
+    def test_create_with_unused_pk_succeeds(self):
+        new_pk = Book.objects.latest("id").pk + 100
+        dataset = tablib.Dataset(headers=["id", "name", "narrator"])
+        dataset.append([new_pk, "brand new", "x"])
+        result = self.resource.import_data(dataset, raise_errors=True)
+
+        self.assertEqual(1, result.totals["new"])
+        self.assertEqual("brand new", AudioBook.objects.get(pk=new_pk).name)
+        self.assertEqual("brand new", Book.objects.get(pk=new_pk).name)
+
+
+class PrimaryKeyUnchangedOnUpdateTestCase(TestCase):
+    """
+    A row classified as an "update" must only ever update the instance returned
+    by the instance loader.  If ``import_id_fields`` identifies the row by a field
+    other than the pk, the import must not be able to change the pk of the loaded
+    instance, because the save would then be applied to a different database row.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.allowed = Book.objects.create(
+            name="allowed", author_email="allowed@example.com", price=1
+        )
+        self.forbidden = Book.objects.create(
+            name="forbidden", author_email="forbidden@example.com", price=2
+        )
+        self.resource = self._get_resource()
+        self.dataset = tablib.Dataset(headers=["id", "name", "author_email"])
+        self.dataset.append([self.forbidden.pk, "allowed", "changed@example.com"])
+
+    def _get_resource(self, **meta_options):
+        allowed_pk = self.allowed.pk
+
+        class ScopedBookResource(resources.ModelResource):
+            def get_queryset(self):
+                return Book.objects.filter(pk=allowed_pk)
+
+            class Meta:
+                model = Book
+                fields = ("id", "name", "author_email")
+                import_id_fields = ("name",)
+
+        for name, value in meta_options.items():
+            setattr(ScopedBookResource._meta, name, value)
+        return ScopedBookResource()
+
+    def _assert_unchanged(self):
+        self.allowed.refresh_from_db()
+        self.assertEqual("allowed", self.allowed.name)
+        self.assertEqual("allowed@example.com", self.allowed.author_email)
+        self.forbidden.refresh_from_db()
+        self.assertEqual("forbidden", self.forbidden.name)
+        self.assertEqual("forbidden@example.com", self.forbidden.author_email)
+        self.assertEqual(2, self.forbidden.price)
+        self.assertEqual(2, Book.objects.count())
+
+    def _assert_row_error(self, result):
+        self.assertTrue(result.has_errors())
+        self.assertEqual(RowResult.IMPORT_TYPE_ERROR, result.rows[0].import_type)
+        self.assertEqual(0, result.totals["new"])
+        self.assertEqual(0, result.totals["update"])
+        self.assertIn(
+            "primary key of an existing instance cannot be changed",
+            str(result.rows[0].errors[0].error),
+        )
+
+    def test_update_does_not_overwrite_other_pk(self):
+        result = self.resource.import_data(self.dataset)
+
+        self._assert_row_error(result)
+        self._assert_unchanged()
+
+    def test_update_does_not_overwrite_other_pk_raise_errors(self):
+        with self.assertRaises(exceptions.ImportError):
+            self.resource.import_data(self.dataset, raise_errors=True)
+        self._assert_unchanged()
+
+    def test_update_does_not_overwrite_other_pk_dry_run(self):
+        # the preview must not report the row as an "update"
+        result = self.resource.import_data(self.dataset, dry_run=True)
+
+        self._assert_row_error(result)
+        self._assert_unchanged()
+
+    def test_update_does_not_overwrite_other_pk_clean_model_instances(self):
+        resource = self._get_resource(clean_model_instances=True)
+        result = resource.import_data(self.dataset)
+
+        self._assert_row_error(result)
+        self._assert_unchanged()
+
+    def test_update_does_not_overwrite_other_pk_skip_diff(self):
+        resource = self._get_resource(skip_diff=True)
+        result = resource.import_data(self.dataset)
+
+        self._assert_row_error(result)
+        self._assert_unchanged()
+
+    def test_update_does_not_overwrite_other_pk_skip_unchanged(self):
+        resource = self._get_resource(skip_unchanged=True)
+        result = resource.import_data(self.dataset)
+
+        self._assert_row_error(result)
+        self._assert_unchanged()
+
+    def test_update_does_not_overwrite_other_pk_use_bulk(self):
+        resource = self._get_resource(use_bulk=True)
+        result = resource.import_data(self.dataset)
+
+        self._assert_row_error(result)
+        self._assert_unchanged()
+
+    def test_update_does_not_insert_copy_with_unused_pk(self):
+        # a pk which does not exist must not result in the loaded instance
+        # being inserted as a copy and reported as an "update"
+        unused_pk = Book.objects.latest("id").pk + 100
+        dataset = tablib.Dataset(headers=["id", "name", "author_email"])
+        dataset.append([unused_pk, "allowed", "changed@example.com"])
+        result = self.resource.import_data(dataset)
+
+        self._assert_row_error(result)
+        self._assert_unchanged()
+
+    def test_update_with_matching_pk_succeeds(self):
+        dataset = tablib.Dataset(headers=["id", "name", "author_email"])
+        dataset.append([self.allowed.pk, "allowed", "changed@example.com"])
+        result = self.resource.import_data(dataset, raise_errors=True)
+
+        self.assertEqual(1, result.totals["update"])
+        self.allowed.refresh_from_db()
+        self.assertEqual("changed@example.com", self.allowed.author_email)
+        self.forbidden.refresh_from_db()
+        self.assertEqual("forbidden@example.com", self.forbidden.author_email)
+
+    def test_update_with_blank_pk_succeeds(self):
+        # a pk column which is present but empty is treated as not supplied
+        dataset = tablib.Dataset(headers=["id", "name", "author_email"])
+        dataset.append(["", "allowed", "changed@example.com"])
+        result = self.resource.import_data(dataset, raise_errors=True)
+
+        self.assertEqual(1, result.totals["update"])
+        self.allowed.refresh_from_db()
+        self.assertEqual("changed@example.com", self.allowed.author_email)
+        self.assertEqual(2, Book.objects.count())
+
+    def test_update_with_pk_of_different_type_succeeds(self):
+        # the pk is declared without a widget, so the imported value is a str
+        # which has to be compared with the int pk of the loaded instance
+        allowed_pk = self.allowed.pk
+
+        class NoWidgetBookResource(resources.ModelResource):
+            id = fields.Field(attribute="id", column_name="id")
+
+            def get_queryset(self):
+                return Book.objects.filter(pk=allowed_pk)
+
+            class Meta:
+                model = Book
+                fields = ("id", "name", "author_email")
+                import_id_fields = ("name",)
+
+        dataset = tablib.Dataset(headers=["id", "name", "author_email"])
+        dataset.append([str(self.allowed.pk), "allowed", "changed@example.com"])
+        result = NoWidgetBookResource().import_data(dataset, raise_errors=True)
+
+        self.assertEqual(1, result.totals["update"])
+        self.allowed.refresh_from_db()
+        self.assertEqual("changed@example.com", self.allowed.author_email)
+
+        # a different pk is still rejected
+        dataset = tablib.Dataset(headers=["id", "name", "author_email"])
+        dataset.append([str(self.forbidden.pk), "allowed", "again@example.com"])
+        result = NoWidgetBookResource().import_data(dataset)
+        self._assert_row_error(result)
+        self.forbidden.refresh_from_db()
+        self.assertEqual("forbidden@example.com", self.forbidden.author_email)
+
+    def test_update_with_uuid_pk_succeeds(self):
+        # the default widget for a UUIDField returns a str
+        book = UUIDBook.objects.create(name="uuid book")
+        dataset = tablib.Dataset(headers=["id", "name"])
+        dataset.append([str(book.pk), "updated"])
+        result = UUIDBookResource().import_data(dataset, raise_errors=True)
+
+        self.assertEqual(1, result.totals["update"])
+        book.refresh_from_db()
+        self.assertEqual("updated", book.name)
+        self.assertEqual(1, UUIDBook.objects.count())
+
+    def test_update_with_unconvertible_pk_is_rejected(self):
+        # the pk is declared without a widget, so the imported value is a str
+        # which the model field cannot convert in order to compare it with the
+        # pk of the loaded instance: this must be treated as a changed pk
+        allowed_pk = self.allowed.pk
+
+        class NoWidgetBookResource(resources.ModelResource):
+            id = fields.Field(attribute="id", column_name="id")
+
+            def get_queryset(self):
+                return Book.objects.filter(pk=allowed_pk)
+
+            class Meta:
+                model = Book
+                fields = ("id", "name", "author_email")
+                import_id_fields = ("name",)
+
+        dataset = tablib.Dataset(headers=["id", "name", "author_email"])
+        dataset.append(["abc", "allowed", "changed@example.com"])
+        result = NoWidgetBookResource().import_data(dataset)
+
+        self._assert_row_error(result)
+        self.assertIn("imported: 'abc'", str(result.rows[0].errors[0].error))
+        self._assert_unchanged()
+
+    def test_update_does_not_overwrite_other_pk_cached_instance_loader(self):
+        # CachedInstanceLoader returns the same instance for each row with the
+        # same identifier, so a rejected pk must not remain on that instance
+        resource = self._get_resource(
+            instance_loader_class=instance_loaders.CachedInstanceLoader
+        )
+        row = [self.forbidden.pk, "allowed", "changed@example.com"]
+        dataset = tablib.Dataset(headers=["id", "name", "author_email"])
+        dataset.append(row)
+        dataset.append(row)
+        result = resource.import_data(dataset, use_transactions=False)
+
+        self.assertTrue(result.has_errors())
+        self.assertEqual(2, result.totals["error"])
+        self.assertEqual(0, result.totals["update"])
+        self._assert_unchanged()
+
+    def test_update_without_pk_column_succeeds(self):
+        dataset = tablib.Dataset(headers=["name", "author_email"])
+        dataset.append(["allowed", "changed@example.com"])
+        result = self.resource.import_data(dataset, raise_errors=True)
+
+        self.assertEqual(1, result.totals["update"])
+        self.allowed.refresh_from_db()
+        self.assertEqual("changed@example.com", self.allowed.author_email)
+
+
+class PrimaryKeyUnchangedOnUpdateInheritedModelTestCase(TestCase):
+    """
+    With multi-table inheritance, the pk of the parent model (``id``) is a
+    separate attribute to the pk of the child model (``book_ptr``).  Changing
+    either during an update would cause a different row to be written.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.allowed = AudioBook.objects.create(
+            name="allowed", author_email="allowed@example.com", narrator="me"
+        )
+        self.forbidden = AudioBook.objects.create(
+            name="forbidden", author_email="forbidden@example.com", narrator="them"
+        )
+        allowed_pk = self.allowed.pk
+
+        class ScopedAudioBookResource(resources.ModelResource):
+            def get_queryset(self):
+                return AudioBook.objects.filter(pk=allowed_pk)
+
+            class Meta:
+                model = AudioBook
+                fields = ("id", "book_ptr", "name", "narrator")
+                import_id_fields = ("name",)
+
+        self.resource = ScopedAudioBookResource()
+
+    def _assert_rejected(self, dataset):
+        result = self.resource.import_data(dataset)
+
+        self.assertTrue(result.has_errors())
+        self.assertEqual(RowResult.IMPORT_TYPE_ERROR, result.rows[0].import_type)
+        self.assertIn(
+            "primary key of an existing instance cannot be changed",
+            str(result.rows[0].errors[0].error),
+        )
+        for instance, values in (
+            (self.allowed, ("allowed", "allowed@example.com", "me")),
+            (self.forbidden, ("forbidden", "forbidden@example.com", "them")),
+        ):
+            instance.refresh_from_db()
+            self.assertEqual(
+                values, (instance.name, instance.author_email, instance.narrator)
+            )
+        self.assertEqual(2, Book.objects.count())
+        self.assertEqual(2, AudioBook.objects.count())
+
+    def test_update_does_not_overwrite_other_parent_pk(self):
+        dataset = tablib.Dataset(headers=["id", "name", "narrator"])
+        dataset.append([self.forbidden.pk, "allowed", "changed"])
+        self._assert_rejected(dataset)
+
+    def test_update_does_not_overwrite_other_child_pk(self):
+        dataset = tablib.Dataset(headers=["book_ptr", "name", "narrator"])
+        dataset.append([self.forbidden.pk, "allowed", "changed"])
+        self._assert_rejected(dataset)
+
+    def test_update_with_matching_pks_succeeds(self):
+        dataset = tablib.Dataset(headers=["id", "book_ptr", "name", "narrator"])
+        dataset.append([self.allowed.pk, self.allowed.pk, "allowed", "changed"])
+        result = self.resource.import_data(dataset, raise_errors=True)
+
+        self.assertEqual(1, result.totals["update"])
+        self.allowed.refresh_from_db()
+        self.assertEqual("changed", self.allowed.narrator)
+        self.forbidden.refresh_from_db()
+        self.assertEqual("them", self.forbidden.narrator)
+
+
+class PrimaryKeyNonModelInstanceTestCase(TestCase):
+    """
+    A resource which is not a ``ModelResource`` can import instances which are
+    not Django models.  The pk of such an instance is read from its ``pk``
+    attribute (if any), and there are no parent models to take into account.
+    """
+
+    class Instance:
+        def __init__(self, pk=None, name=None):
+            self.pk = pk
+            self.name = name
+            self.save_kwargs = None
+
+        def save(self, **kwargs):
+            self.save_kwargs = kwargs
+
+    def setUp(self):
+        super().setUp()
+        self.instance = self.Instance(pk=1, name="existing")
+        self.saved = []
+
+    def _get_resource(self, new):
+        test = self
+
+        class NonModelResource(resources.Resource):
+            pk = fields.Field(attribute="pk", column_name="pk")
+            name = fields.Field(attribute="name", column_name="name")
+
+            class Meta:
+                import_id_fields = ("name",)
+                instance_loader_class = instance_loaders.BaseInstanceLoader
+
+            def get_or_init_instance(self, instance_loader, row):
+                if new:
+                    return test.Instance(), True
+                return test.instance, False
+
+            def do_instance_save(self, instance, is_create):
+                super().do_instance_save(instance, is_create)
+                test.saved.append(instance)
+
+        return NonModelResource()
+
+    def _import(self, new, row, **kwargs):
+        dataset = tablib.Dataset(headers=["pk", "name"])
+        dataset.append(row)
+        return self._get_resource(new).import_data(dataset, **kwargs)
+
+    def test_create_forces_insert(self):
+        result = self._import(True, [2, "created"], raise_errors=True)
+
+        self.assertEqual(1, result.totals["new"])
+        self.assertEqual(1, len(self.saved))
+        self.assertEqual(2, self.saved[0].pk)
+        self.assertEqual({"force_insert": True}, self.saved[0].save_kwargs)
+
+    def test_update_with_matching_pk_succeeds(self):
+        result = self._import(False, [1, "updated"], raise_errors=True)
+
+        self.assertEqual(1, result.totals["update"])
+        self.assertEqual([self.instance], self.saved)
+        self.assertEqual("updated", self.instance.name)
+        self.assertEqual({"force_insert": False}, self.instance.save_kwargs)
+
+    def test_update_with_changed_pk_is_rejected(self):
+        result = self._import(False, [2, "updated"])
+
+        self.assertTrue(result.has_errors())
+        self.assertEqual(RowResult.IMPORT_TYPE_ERROR, result.rows[0].import_type)
+        self.assertEqual(0, result.totals["update"])
+        self.assertIn(
+            "primary key of an existing instance cannot be changed by an import "
+            "(existing: '1', imported: '2')",
+            str(result.rows[0].errors[0].error),
+        )
+        self.assertEqual([], self.saved)
+        self.assertEqual(1, self.instance.pk)
+
+    def test_update_with_changed_pk_is_rejected_for_reused_instance(self):
+        # the same instance is returned for each row, so a rejected pk must not
+        # remain on the instance, or it would be accepted for the next row
+        dataset = tablib.Dataset(headers=["pk", "name"])
+        dataset.append([2, "updated"])
+        dataset.append([2, "updated"])
+        result = self._get_resource(False).import_data(dataset)
+
+        self.assertEqual(2, result.totals["error"])
+        self.assertEqual(0, result.totals["update"])
+        self.assertEqual([], self.saved)
+        self.assertEqual(1, self.instance.pk)
 
 
 class ImportWithMissingFields(TestCase):
