@@ -68,6 +68,8 @@ Documentation
 Performance
 ###########
 
+- Sped up :class:`~import_export.widgets.CachedForeignKeyWidget` lookups by using plain tuples as cache keys instead of building a ``namedtuple`` class for every row (`2249 <https://github.com/django-import-export/django-import-export/pull/2249>`_)
+
 i18n
 ####
 
