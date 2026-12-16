@@ -2,7 +2,7 @@ import json
 import logging
 import numbers
 import sys
-from collections import defaultdict, namedtuple
+from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
@@ -881,7 +881,7 @@ class _CachedQuerySetWrapper:
         self.queryset = queryset
         self.model = queryset.model
 
-    def _get_instances(self, queryset, key_cls):
+    def _get_instances(self, queryset, fields):
         """
         Converts a queryset into a dictionary mapping lookup fields values
         to lists of instances. The values of the returned dict are lists
@@ -892,18 +892,15 @@ class _CachedQuerySetWrapper:
 
         self._instances = defaultdict(list)
         for instance in queryset:
-            key = key_cls(
-                **{field: str(getattr(instance, field)) for field in key_cls._fields}
-            )
+            key = tuple(str(getattr(instance, field)) for field in fields)
             self._instances[key].append(instance)
 
         return self._instances
 
     def get(self, **lookup_fields):
-        Key = namedtuple("Key", list(lookup_fields.keys()))
-
-        instances = self._get_instances(self.queryset, Key)
-        key = Key(**{k: str(v) for k, v in lookup_fields.items()})
+        # Plain tuples, so no namedtuple class is created on every call.
+        instances = self._get_instances(self.queryset, lookup_fields)
+        key = tuple(str(v) for v in lookup_fields.values())
         result = instances.get(key, [])
 
         if len(result) == 1:
@@ -1057,7 +1054,9 @@ class ManyToManyWidget(RelatedModelWidgetMixin, Widget):
             QuerySet
             if no value provided.
         """
-        if not value:
+        if not value and (
+            isinstance(value, bool) or not isinstance(value, (int, float))
+        ):
             return self.model.objects.none()
         queryset = self.get_queryset(value, row, **kwargs)
         if isinstance(value, (float, int)):
