@@ -383,7 +383,9 @@ class ImportLogEntryTest(AdminTestMixin, TestCase):
         self.assertEqual(response.status_code, 200)
         confirm_form = response.context["confirm_form"]
         data = confirm_form.initial
-        with translation.override("es"):
+        # 'de' has a translation for this message, so the test fails if the
+        # message is passed to gettext
+        with translation.override("de"):
             self._post_url_response(self.book_process_import_url, data, follow=True)
         entry = LogEntry.objects.latest("id")
         self.assertEqual("new through import_export", entry.change_message)
