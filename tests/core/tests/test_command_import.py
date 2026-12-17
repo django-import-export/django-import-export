@@ -24,9 +24,9 @@ Some book updat,,test@example.com,0,,,10.50,,1
 
 
 CSV_CONTENT_WITH_VALIDATION_ERRORS = """\
-id,name,published
-1,Valid book,2026-01-02
-2,Invalid book,not-a-date
+name,published
+Valid book,2026-01-02
+Invalid book,not-a-date
 """
 
 
@@ -147,7 +147,7 @@ class ImportCommandTest(TestCase):
 
     def test_import_command_validation_errors(self):
         # issue 2244: rows rejected by field validation must not be reported
-        # as a successful import
+        # as a successful import, and the valid rows must be rolled back
         with tempfile.NamedTemporaryFile(mode="w+", suffix=".csv") as tmp_csv:
             tmp_csv.write(CSV_CONTENT_WITH_VALIDATION_ERRORS)
             tmp_csv.seek(0)
@@ -166,6 +166,7 @@ class ImportCommandTest(TestCase):
         self.assertIn("Import validation errors!", err)
         self.assertIn("Line number: 2 - published:", err)
         self.assertNotIn("Import finished", err)
+        self.assertEqual(Book.objects.count(), 0)
 
     def test_import_command_with_base_errors(self):
         with tempfile.NamedTemporaryFile(mode="w+", suffix=".csv") as tmp_csv:

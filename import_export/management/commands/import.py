@@ -80,7 +80,10 @@ class Command(BaseCommand):
         dataset = format_class.create_dataset(data)
 
         result = resource.import_data(
-            dataset, dry_run=dry_run, raise_errors=raise_errors
+            dataset,
+            dry_run=dry_run,
+            raise_errors=raise_errors,
+            rollback_on_validation_errors=True,
         )
 
         if dry_run:

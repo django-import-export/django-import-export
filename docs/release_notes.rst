@@ -81,6 +81,11 @@ Breaking changes
   empty. If any of your imports use ``0`` to mean "no related objects", review them.
   See `PR 2238 <https://github.com/django-import-export/django-import-export/pull/2238>`_.
 
+* The ``import`` management command now exits with status ``1`` and rolls back the whole import if any row fails
+  validation. Previously the valid rows were saved, the invalid rows were not reported, and the command exited with
+  status ``0``. If you rely on the valid rows being saved, fix or remove the invalid rows and run the import again.
+  See `issue 2244 <https://github.com/django-import-export/django-import-export/issues/2244>`_.
+
 * This release fixes an issue with form field name clashes (see `2108
   <https://github.com/django-import-export/django-import-export/pull/2108>`_).
 
