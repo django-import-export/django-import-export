@@ -23,10 +23,20 @@ Enhancements
 - Allow ``Resource`` subclasses to be subscripted, e.g. ``ModelResource[MyModel]`` (`2069 <https://github.com/django-import-export/django-import-export/issues/2069>`_)
 - ``ForeignKeyWidget``, ``CachedForeignKeyWidget`` and ``ManyToManyWidget`` now accept the related model as an ``"app_label.ModelName"`` string, resolved via the app registry (`2202 <https://github.com/django-import-export/django-import-export/issues/2202>`_)
 - Refactor bulk updates to use attribute not field (`2145 <https://github.com/django-import-export/django-import-export/issues/2145>`_)
+- Paginate the admin import preview (`2148 <https://github.com/django-import-export/django-import-export/issues/2148>`_)
+- Added :meth:`~import_export.admin.ImportMixin.get_import_preview_form_data` to control which import form values are held in the session during the import preview (`2230 <https://github.com/django-import-export/django-import-export/issues/2230>`_)
+- Pass ``tmp_storage_name`` to :meth:`~import_export.admin.ImportMixin.get_preview_result` so that an override can cache the import preview result (`2229 <https://github.com/django-import-export/django-import-export/issues/2229>`_)
 
 Fixes
 #####
 
+- Fixed ``ManyToManyWidget.clean()`` treating a numeric ``0`` as an empty value (`2238 <https://github.com/django-import-export/django-import-export/pull/2238>`_)
+- Fixed an admin import failing with an unhandled exception after its rows were saved when a model's ``__str__`` raises or returns a non-string. Such rows get no log entry and a warning is logged (`2241 <https://github.com/django-import-export/django-import-export/issues/2241>`_)
+- Fixed ``DurationWidget.clean()`` silently importing unparseable strings and the number ``0`` as ``None``; it now raises ``ValueError`` for any value which is neither empty nor a parseable duration, and interprets numeric input as seconds (`2227 <https://github.com/django-import-export/django-import-export/issues/2227>`_)
+- Fixed ``DurationWidget.clean()`` rejecting native ``timedelta`` values, and returning ``None`` for ``timedelta(0)``, for example when re-importing durations read from an xlsx file (`2224 <https://github.com/django-import-export/django-import-export/pull/2224>`_)
+- Fixed slow Admin action exports and high memory usage on large querysets by validating only the submitted primary keys instead of loading every primary key in the export queryset. Selected primary keys containing null characters are now rejected (`2189 <https://github.com/django-import-export/django-import-export/issues/2189>`_, `2190 <https://github.com/django-import-export/django-import-export/pull/2190>`_)
+- The ``%s through import_export`` log entry message and the ``force_str()`` failure debug message are intentionally not translated, because the first is stored in the database and the second is log output. Removed the ``gettext`` call which was applied to them after interpolation (`2220 <https://github.com/django-import-export/django-import-export/issues/2220>`_)
+- Fixed ``DateWidget.clean()`` returning datetime instances so that xlsx round-trips of ``DateField`` values are correctly detected as unchanged by ``skip_row()`` (`2195 <https://github.com/django-import-export/django-import-export/issues/2195>`_, `2208 <https://github.com/django-import-export/django-import-export/pull/2208>`_)
 - Fixed import / export links being hidden when an admin mixin from another library declares ``change_list_template`` as a read-only property (e.g. django-admin-sortable2).  The import / export change list template now extends the template Django would otherwise have used, resolved on each request (`2205 <https://github.com/django-import-export/django-import-export/issues/2205>`_)
 - Fixed the import preview diff showing a spurious change for values which the widget considers equal but which render differently, for example a ``DecimalField`` value of ``1803.60`` imported from an xlsx cell as ``1803.6`` (`2199 <https://github.com/django-import-export/django-import-export/issues/2199>`_)
 - Fixed ``skip_row()`` incorrectly treating unmodified, previously-exported ``DateTimeField``/``TimeField`` values as changed due to sub-second precision loss inherent to export round-trips (`2018 <https://github.com/django-import-export/django-import-export/issues/2018>`_)
@@ -41,6 +51,7 @@ Fixes
 - Fixed inconsistent input type passed to ``Format.create_dataset()`` (`2006 <https://github.com/django-import-export/django-import-export/issues/2006>`_, `2197 <https://github.com/django-import-export/django-import-export/pull/2197>`_)
 - Fixed ``import`` management command ignoring ``--encoding`` for file input: the file is now read as ``bytes`` and decoded by the format (`2197 <https://github.com/django-import-export/django-import-export/pull/2197>`_)
 - Fixed the "Select all" toggle on the export form being blocked by a strict Content Security Policy (`2204 <https://github.com/django-import-export/django-import-export/issues/2204>`_)
+- Fixed the ``import_id_fields`` error messages not being translated, because the column names were interpolated before the message was passed to ``gettext``. Added the Spanish translation of both messages (`2219 <https://github.com/django-import-export/django-import-export/issues/2219>`_)
 
 Development
 ###########
@@ -54,12 +65,31 @@ Documentation
 
 - Fixed ``Resource`` docstrings emitting ``unknown document`` warnings in downstream projects that pull the docs in via ``autodoc`` + ``intersphinx``, by referencing the target pages with ``:ref:`` and an explicit label instead of ``:doc:`` (`2188 <https://github.com/django-import-export/django-import-export/issues/2188>`_)
 - Clarified in the docs that additional import form fields must also be declared on the confirm form (`2198 <https://github.com/django-import-export/django-import-export/pull/2198>`_)
+- Added FAQ entry describing how to avoid files being written to storage twice when importing file fields via the Admin UI (`2201 <https://github.com/django-import-export/django-import-export/issues/2201>`_)
 
 Performance
 ###########
 
+- Sped up :class:`~import_export.widgets.CachedForeignKeyWidget` lookups by using plain tuples as cache keys instead of building a ``namedtuple`` class for every row (`2249 <https://github.com/django-import-export/django-import-export/pull/2249>`_)
+
 i18n
 ####
+
+4.4.7 (2026-12-09)
+-------------------
+
+- Fixed a security issue where a staff user with import permission could cause the Admin import confirmation step to read, import and remove a file in temporary storage which was not issued to them, by submitting a crafted ``import_file_name``.
+  See :ref:`release notes <release_notes_signed_import_file_name>` for details and upgrade notes.
+  (`GHSA-vf4g-4fvh-jffc <https://github.com/django-import-export/django-import-export/security/advisories/GHSA-vf4g-4fvh-jffc>`_)
+
+4.4.6 (2026-11-19)
+-------------------
+
+- Fixed a security and data integrity issue where an import row classified as an "update" could overwrite a different database row if the import changed the primary key of the loaded instance.
+  This fix, and the fix released in 4.4.2, now also cover the parent rows of models which use multi-table inheritance.
+  See :ref:`release notes <release_notes_pk_unchanged_on_update>` for details and mitigations.
+  (`GHSA-jxgg-j4fr-4v6r <https://github.com/django-import-export/django-import-export/security/advisories/GHSA-jxgg-j4fr-4v6r>`_)
+- Fixed ``IntegerWidget`` rejecting every integer if the Python integer string conversion limit had been disabled with ``sys.set_int_max_str_digits(0)``.  This was introduced in 4.4.3.  The default limit of 4300 digits is now applied in this case.
 
 4.4.4 (2026-10-27)
 -------------------

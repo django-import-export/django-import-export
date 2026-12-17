@@ -9,6 +9,36 @@ from django.test import TestCase, override_settings
 from import_export import fields, resources, widgets
 from import_export.formats import base_formats
 
+# xlsx stores date / time values as a fraction of a day, and openpyxl rounds
+# them to the nearest millisecond on read, so a persisted value within a
+# millisecond of a second boundary is read back as the next whole second.
+# These cases pin that third-party behaviour, which is the precondition for
+# the #2018 and #2196 regression tests below.
+# (field, persisted value, value read back from xlsx, rendered persisted value)
+XLSX_SECOND_BOUNDARY_CASES = [
+    (
+        "added",
+        datetime.datetime(2024, 11, 19, 12, 54, 31, 999900),
+        datetime.datetime(2024, 11, 19, 12, 54, 32),
+        "2024-11-19 12:54:31",
+    ),
+    (
+        "published_time",
+        datetime.time(20, 15, 0, 999900),
+        datetime.time(20, 15, 1),
+        "20:15:00",
+    ),
+]
+
+
+def xlsx_round_trip(resource, book):
+    """Return the dataset read back from a native xlsx export of ``book``."""
+    xlsx = base_formats.XLSX()
+    dataset = resource.export(
+        queryset=Book.objects.filter(pk=book.pk), force_native_type=True
+    )
+    return xlsx.create_dataset(xlsx.export_data(dataset))
+
 
 @mock.patch("import_export.resources.Diff", spec=True)
 class SkipDiffTest(TestCase):
@@ -158,24 +188,17 @@ class SkipRowDateTimePrecisionTest(TestCase):
         """
         A native xlsx export preserves microseconds, but the spreadsheet's
         numeric storage rounds to the nearest millisecond, which can carry a
-        value across a second boundary.
+        DateTimeField or TimeField value across a second boundary.
         """
-        book = Book.objects.create(
-            name="Boundary Book",
-            added=datetime.datetime(2024, 11, 19, 12, 54, 31, 999900),
-        )
-        xlsx = base_formats.XLSX()
-        dataset = self.resource.export(
-            queryset=Book.objects.filter(pk=book.pk), force_native_type=True
-        )
-        dataset = xlsx.create_dataset(xlsx.export_data(dataset))
-        self.assertEqual(
-            datetime.datetime(2024, 11, 19, 12, 54, 32), dataset.dict[0]["added"]
-        )
+        for field, value, read_back, _ in XLSX_SECOND_BOUNDARY_CASES:
+            with self.subTest(field=field):
+                book = Book.objects.create(name="Boundary Book", **{field: value})
+                dataset = xlsx_round_trip(self.resource, book)
+                self.assertEqual(read_back, dataset.dict[0][field])
 
-        result = self.resource.import_data(dataset, dry_run=True)
-        self.assertEqual(1, result.totals["skip"])
-        self.assertEqual(0, result.totals["update"])
+                result = self.resource.import_data(dataset, dry_run=True)
+                self.assertEqual(1, result.totals["skip"])
+                self.assertEqual(0, result.totals["update"])
 
     def test_genuine_second_level_difference_is_not_skipped(self):
         dataset = self.resource.export()
@@ -227,7 +250,7 @@ class DiffEquivalentValuesTest(TestCase):
         class BookResource(resources.ModelResource):
             class Meta:
                 model = Book
-                fields = ("id", "name", "price", "added")
+                fields = ("id", "name", "price", "added", "published_time")
 
         self.resource = BookResource()
         self.book = Book.objects.create(
@@ -237,6 +260,7 @@ class DiffEquivalentValuesTest(TestCase):
         )
         self.price_idx = self.resource.get_diff_headers().index("price")
         self.added_idx = self.resource.get_diff_headers().index("added")
+        self.time_idx = self.resource.get_diff_headers().index("published_time")
 
     def _import(self, price, added="2024-11-19 12:54:31"):
         dataset = tablib.Dataset(headers=["id", "name", "price", "added"])
@@ -268,6 +292,63 @@ class DiffEquivalentValuesTest(TestCase):
         # differs from the persisted value only by its microseconds
         diff = self._import("1803.60")
         self.assertEqual("<span>2024-11-19 12:54:31</span>", diff[self.added_idx])
+
+    def test_xlsx_rounding_across_second_boundary_is_not_shown_as_change(self):
+        """
+        Regression test for #2196.
+
+        A DateTimeField or TimeField value which openpyxl's millisecond
+        rounding carries across a second boundary renders differently from the
+        persisted value, but must not be highlighted as a change.
+        """
+        headers = self.resource.get_diff_headers()
+        for field, value, read_back, rendered in XLSX_SECOND_BOUNDARY_CASES:
+            with self.subTest(field=field):
+                book = Book.objects.create(name="Boundary Book", **{field: value})
+                dataset = xlsx_round_trip(self.resource, book)
+                self.assertEqual(read_back, dataset.dict[0][field])
+
+                result = self.resource.import_data(dataset, dry_run=True)
+                self.assertEqual(
+                    f"<span>{rendered}</span>",
+                    result.rows[0].diff[headers.index(field)],
+                )
+
+    def test_datetime_and_time_genuine_one_second_change_is_shown(self):
+        """
+        Regression test for #2196.
+
+        The counterpart to the rounding tests: a value which is not within the
+        widget's ``rounding_tolerance`` of a second boundary and is edited to
+        the next second is a genuine change, and must still be highlighted.
+        """
+        book = Book.objects.create(
+            name="Edited Book",
+            added=datetime.datetime(2024, 11, 19, 12, 54, 31, 500000),
+            published_time=datetime.time(20, 15, 0, 500000),
+        )
+        dataset = tablib.Dataset(headers=["id", "name", "added", "published_time"])
+        dataset.append(
+            [
+                book.id,
+                "Edited Book",
+                datetime.datetime(2024, 11, 19, 12, 54, 32),
+                datetime.time(20, 15, 1),
+            ]
+        )
+        diff = self.resource.import_data(dataset, dry_run=True).rows[0].diff
+        self.assertEqual(
+            "<span>2024-11-19 12:54:3</span>"
+            '<del style="background:#ffe6e6;">1</del>'
+            '<ins style="background:#e6ffe6;">2</ins>',
+            diff[self.added_idx],
+        )
+        self.assertEqual(
+            "<span>20:15:0</span>"
+            '<del style="background:#ffe6e6;">0</del>'
+            '<ins style="background:#e6ffe6;">1</ins>',
+            diff[self.time_idx],
+        )
 
     def test_new_row_is_not_affected(self):
         dataset = tablib.Dataset(headers=["id", "name", "price", "added"])
@@ -403,3 +484,36 @@ class DiffEquivalentValuesEdgeCaseTest(TestCase):
         self._import(BookResource(), row)
         self.assertEqual(1, len(calls))
         self.assertEqual("1803.6", calls[0]["price"])
+
+
+class SkipRowDateFieldTest(TestCase):
+    """
+    Regression test for #2195.
+    """
+
+    def setUp(self):
+        class BookResource(resources.ModelResource):
+            class Meta:
+                model = Book
+                skip_unchanged = True
+                report_skipped = True
+
+        self.resource = BookResource()
+
+    def test_xlsx_round_trip_date_field_is_skipped(self):
+        """
+        An xlsx round-trip of a DateField returns a datetime instance from
+        openpyxl, which DateWidget must clean to a date so that skip_row
+        detects the row as unchanged.
+        """
+        book = Book.objects.create(
+            name="Date Book",
+            published=datetime.date(2024, 11, 19),
+        )
+        dataset = xlsx_round_trip(self.resource, book)
+        # openpyxl produces a datetime or date instance depending on the cell type
+        self.assertIsInstance(dataset.dict[0]["published"], datetime.date)
+
+        result = self.resource.import_data(dataset, dry_run=True)
+        self.assertEqual(1, result.totals["skip"])
+        self.assertEqual(0, result.totals["update"])

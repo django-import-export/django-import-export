@@ -114,6 +114,66 @@ that data is properly secured and managed.**
     This will need to be understood and managed in production settings.
     For example, using a cache expiration policy or cron job to clear stale resources.
 
+.. _pagination:
+
+Pagination
+^^^^^^^^^^
+
+The confirmation screen paginates the preview so that large uploads do not render every row at once
+(see :ref:`import_export_preview_page_size`).
+
+Page navigation is a ``GET`` request which carries only the temporary file name and the page number.
+The original filename, the selected format, the selected resource and the submitted import form values
+are held in the user's session for the duration of the confirmation step, and are cleared along with the
+temporary file once the import is confirmed.  Only one preview per ``ModelAdmin`` is held per session:
+uploading another file replaces the previous entry, so page links in an older browser tab will show the
+"expired" warning (confirming from that tab still works).
+
+The submitted value of every field on the import form is stored, including any fields which you have added
+to a custom form.  If you use the ``signed_cookies`` session backend, these values are sent with every
+request and count towards the 4 KB cookie limit.  To keep a sensitive or large value out of the session,
+override :meth:`~import_export.admin.ImportMixin.get_import_preview_form_data`::
+
+    class BookAdmin(ImportExportModelAdmin):
+        def get_import_preview_form_data(self, request, import_form):
+            form_data = super().get_import_preview_form_data(request, import_form)
+            form_data.pop("api_token", None)
+            return form_data
+
+On page navigation a field which is left out is cleaned as if it had not been submitted: a required field is
+absent from the form's ``cleaned_data``, and an optional field holds its empty value.  Any code which reads
+the value must allow for that.  Do not leave out a value which
+:meth:`~import_export.admin.ImportMixin.get_confirm_form_initial` copies to the confirm form, because it
+would be lost on every page after the first.  The ``format`` and ``resource`` values are always stored.
+
+On page navigation the import form is rebuilt from the stored values by calling
+:meth:`~import_export.admin.ImportMixin.create_import_form`.  For that call ``request.POST`` holds the
+stored values, but ``request.method`` is still ``"GET"`` and ``request.FILES`` is empty.  There is no
+uploaded file, so the form is never valid: a custom ``clean()`` should read the file with
+``self.cleaned_data.get("import_file")`` and allow for ``None``.  If the form's validation raises an
+exception on page navigation, the exception is logged as a warning and the page is rendered with the fields
+which did validate.
+
+Each page navigation re-runs the dry-run against the temporary file written during upload.  For very large
+imports this may noticeably slow page changes.  The dry-run on upload and on every page navigation is produced
+by :meth:`~import_export.admin.ImportMixin.get_preview_result`.  It is not called when the import is
+confirmed, or when :ref:`import_export_skip_admin_confirm` is set, as there is no preview then.
+
+Override it on your ``ModelAdmin`` to plug in a project-specific cache (Django's cache framework, Redis, etc.),
+keyed on the ``tmp_storage_name`` argument.  This is the name of the temporary storage holding the uploaded
+file, the same on the upload and on every page navigation for that upload: the absolute path of the file for
+:class:`~import_export.tmp_storages.TempFolderStorage` (the default), a UUID hex string for
+:class:`~import_export.tmp_storages.CacheStorage` and :class:`~import_export.tmp_storages.MediaStorage`.  Hash
+or prefix it before using it as a key (memcached rejects keys containing spaces, for example), and do not cache
+when it is empty.  On page navigation the temporary file has already been read and parsed before
+``get_preview_result()`` is called, so a cache avoids the dry-run but not the parsing.
+
+The admin supplies ``tmp_storage_name``, ``original_file_name`` and ``user`` itself: a key with one of these
+names returned by :meth:`~import_export.admin.ImportMixin.get_import_data_kwargs` is overridden on the preview.
+
+If the session entry or the temporary file has gone, page navigation returns to the upload form with a warning
+rather than failing silently.
+
 .. _customizable_storage:
 
 Customizable storage

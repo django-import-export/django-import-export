@@ -51,6 +51,27 @@ class ForeignKeyM2MTest(TestCase):
         book = Book.objects.get(name="FooBook")
         self.assertIn(cat1, book.categories.all())
 
+    def test_m2m_import_zero_category_code(self):
+        class CategoryCodeResource(resources.ModelResource):
+            categories = fields.Field(
+                attribute="categories",
+                widget=widgets.ManyToManyWidget(Category, field="name"),
+            )
+
+            class Meta:
+                model = Book
+                fields = ("id", "categories")
+
+        category = Category.objects.create(name="0")
+        for value in ("0", 0, 0.0):
+            with self.subTest(value=value):
+                self.book.categories.clear()
+                dataset = tablib.Dataset(
+                    [self.book.pk, value], headers=["id", "categories"]
+                )
+                CategoryCodeResource().import_data(dataset, raise_errors=True)
+                self.assertQuerySetEqual(self.book.categories.all(), [category])
+
     def test_m2m_import_clear(self):
         cat1 = Category.objects.create(name="Cat 1")
         self.book.categories.add(cat1)
