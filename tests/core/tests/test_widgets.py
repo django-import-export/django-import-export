@@ -823,7 +823,7 @@ class ForeignKeyWidgetTest(TestCase):
     def test_clean_numeric_zero(self):
         widget = widgets.ForeignKeyWidget(Author, field="name")
         author = Author.objects.create(name="0")
-        for value in (0, "0"):
+        for value in (0, 0.0, "0"):
             with self.subTest(value=value):
                 self.assertEqual(widget.clean(value), author)
 
@@ -835,8 +835,27 @@ class ForeignKeyWidgetTest(TestCase):
                 self.assertEqual(self.widget.clean(value), author)
 
     def test_clean_numeric_zero_missing(self):
-        with self.assertRaises(Author.DoesNotExist):
-            self.widget.clean(0)
+        for value in (0, 0.0):
+            with self.subTest(value=value):
+                with self.assertRaises(Author.DoesNotExist):
+                    self.widget.clean(value)
+
+    def test_clean_false(self):
+        self.assertIsNone(self.widget.clean(False))
+
+    def test_clean_numeric_zero_natural_foreign_key(self):
+        widget = widgets.ForeignKeyWidget(Author, use_natural_foreign_keys=True)
+        for value in (0, 0.0):
+            with self.subTest(value=value):
+                self.assertIsNone(widget.clean(value))
+
+    def test_clean_integral_float(self):
+        self.assertEqual(self.widget.clean(float(self.author.pk)), self.author)
+
+    def test_clean_non_integral_float(self):
+        widget = widgets.ForeignKeyWidget(Author, field="name")
+        author = Author.objects.create(name="1.5")
+        self.assertEqual(widget.clean(1.5), author)
 
     def test_render(self):
         self.assertEqual(self.widget.render(self.author), self.author.pk)
@@ -977,18 +996,39 @@ class CachedForeignKeyWidgetTest(TestCase):
     def test_clean_numeric_zero(self):
         widget = widgets.CachedForeignKeyWidget(Author, field="name")
         author = Author.objects.create(name="0")
-        for value in (0, "0"):
+        for value in (0, 0.0, "0"):
             with self.subTest(value=value):
                 self.assertEqual(widget.clean(value), author)
 
     @skipUnlessDBFeature("allows_auto_pk_0")
     def test_clean_numeric_zero_pk(self):
         author = Author.objects.create(pk=0, name="Zero")
-        self.assertEqual(self.widget.clean(0), author)
+        for value in (0, 0.0):
+            with self.subTest(value=value):
+                self.assertEqual(self.widget.clean(value), author)
 
     def test_clean_numeric_zero_missing(self):
-        with self.assertRaises(Author.DoesNotExist):
-            self.widget.clean(0)
+        for value in (0, 0.0):
+            with self.subTest(value=value):
+                with self.assertRaises(Author.DoesNotExist):
+                    self.widget.clean(value)
+
+    def test_clean_false(self):
+        self.assertIsNone(self.widget.clean(False))
+
+    def test_clean_numeric_zero_natural_foreign_key(self):
+        widget = widgets.CachedForeignKeyWidget(Author, use_natural_foreign_keys=True)
+        for value in (0, 0.0):
+            with self.subTest(value=value):
+                self.assertIsNone(widget.clean(value))
+
+    def test_clean_integral_float(self):
+        self.assertEqual(self.widget.clean(float(self.author.pk)), self.author)
+
+    def test_clean_non_integral_float(self):
+        widget = widgets.CachedForeignKeyWidget(Author, field="name")
+        author = Author.objects.create(name="1.5")
+        self.assertEqual(widget.clean(1.5), author)
 
     def test_render(self):
         self.assertEqual(self.widget.render(self.author), self.author.pk)
@@ -1226,6 +1266,18 @@ class ManyToManyWidget(TestCase):
         cleaned_data = self.widget.clean(value)
         self.assertEqual(len(cleaned_data), 1)
         self.assertIn(self.cat1, cleaned_data)
+
+    def test_clean_zero_int(self):
+        cat0 = Category.objects.create(name="0")
+        self.assertQuerySetEqual(self.widget_name.clean(0), [cat0])
+
+    def test_clean_zero_float(self):
+        cat0 = Category.objects.create(name="0")
+        self.assertQuerySetEqual(self.widget_name.clean(0.0), [cat0])
+
+    def test_clean_false(self):
+        Category.objects.create(name="0")
+        self.assertQuerySetEqual(self.widget_name.clean(False), [])
 
     def test_render(self):
         self.assertEqual(
