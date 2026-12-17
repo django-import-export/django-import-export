@@ -17,7 +17,7 @@ from django.core.exceptions import (
 from django.core.management.color import no_style
 from django.core.paginator import Paginator
 from django.db import connections, router
-from django.db.models import Q, Model, fields
+from django.db.models import Model, Q, fields
 from django.db.models.fields.related import ForeignKey
 from django.db.models.manager import BaseManager
 from django.db.models.query import QuerySet
