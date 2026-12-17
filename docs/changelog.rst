@@ -29,6 +29,9 @@ Enhancements
 Fixes
 #####
 
+- Fixed ``ManyToManyWidget.clean()`` treating a numeric ``0`` as an empty value (`2238 <https://github.com/django-import-export/django-import-export/pull/2238>`_)
+- Fixed an admin import failing with an unhandled exception after its rows were saved when a model's ``__str__`` raises or returns a non-string. Such rows get no log entry and a warning is logged (`2241 <https://github.com/django-import-export/django-import-export/issues/2241>`_)
+- Fixed ``DurationWidget.clean()`` silently importing unparseable strings and the number ``0`` as ``None``; it now raises ``ValueError`` for any value which is neither empty nor a parseable duration, and interprets numeric input as seconds (`2227 <https://github.com/django-import-export/django-import-export/issues/2227>`_)
 - Fixed ``DurationWidget.clean()`` rejecting native ``timedelta`` values, and returning ``None`` for ``timedelta(0)``, for example when re-importing durations read from an xlsx file (`2224 <https://github.com/django-import-export/django-import-export/pull/2224>`_)
 - Fixed slow Admin action exports and high memory usage on large querysets by validating only the submitted primary keys instead of loading every primary key in the export queryset. Selected primary keys containing null characters are now rejected (`2189 <https://github.com/django-import-export/django-import-export/issues/2189>`_, `2190 <https://github.com/django-import-export/django-import-export/pull/2190>`_)
 - The ``%s through import_export`` log entry message and the ``force_str()`` failure debug message are intentionally not translated, because the first is stored in the database and the second is log output. Removed the ``gettext`` call which was applied to them after interpolation (`2220 <https://github.com/django-import-export/django-import-export/issues/2220>`_)
@@ -66,8 +69,17 @@ Documentation
 Performance
 ###########
 
+- Sped up :class:`~import_export.widgets.CachedForeignKeyWidget` lookups by using plain tuples as cache keys instead of building a ``namedtuple`` class for every row (`2249 <https://github.com/django-import-export/django-import-export/pull/2249>`_)
+
 i18n
 ####
+
+4.4.7 (2026-12-09)
+-------------------
+
+- Fixed a security issue where a staff user with import permission could cause the Admin import confirmation step to read, import and remove a file in temporary storage which was not issued to them, by submitting a crafted ``import_file_name``.
+  See :ref:`release notes <release_notes_signed_import_file_name>` for details and upgrade notes.
+  (`GHSA-vf4g-4fvh-jffc <https://github.com/django-import-export/django-import-export/security/advisories/GHSA-vf4g-4fvh-jffc>`_)
 
 4.4.6 (2026-11-19)
 -------------------

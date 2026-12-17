@@ -2,7 +2,7 @@ import json
 import logging
 import numbers
 import sys
-from collections import defaultdict, namedtuple
+from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
@@ -559,14 +559,29 @@ class DurationWidget(Widget):
         if isinstance(value, timedelta):
             return value
 
-        if not value:
+        # Only ``None`` and empty (or whitespace-only) strings mean "no
+        # value". Everything else must parse to a duration.
+        if value is None or (isinstance(value, str) and not value.strip()):
             return None
 
         try:
-            return parse_duration(value)
-        except (ValueError, TypeError) as e:
+            if isinstance(value, numbers.Number):
+                # Numbers are interpreted as seconds, mirroring how a
+                # numeric string (e.g. ``"3600"``) parses.
+                duration = timedelta(seconds=value)
+            else:
+                duration = parse_duration(
+                    value.strip() if isinstance(value, str) else value
+                )
+        except (ValueError, TypeError, OverflowError) as e:
             logger.debug(str(e))
             raise ValueError(_("Value could not be parsed."))
+
+        # ``parse_duration()`` returns ``None`` when no pattern matches
+        # rather than raising.
+        if duration is None:
+            raise ValueError(_("Value could not be parsed."))
+        return duration
 
     def render(self, value, **kwargs):
         if self.coerce_to_string is False or kwargs.get("force_native_type"):
@@ -866,7 +881,7 @@ class _CachedQuerySetWrapper:
         self.queryset = queryset
         self.model = queryset.model
 
-    def _get_instances(self, queryset, key_cls):
+    def _get_instances(self, queryset, fields):
         """
         Converts a queryset into a dictionary mapping lookup fields values
         to lists of instances. The values of the returned dict are lists
@@ -877,18 +892,15 @@ class _CachedQuerySetWrapper:
 
         self._instances = defaultdict(list)
         for instance in queryset:
-            key = key_cls(
-                **{field: str(getattr(instance, field)) for field in key_cls._fields}
-            )
+            key = tuple(str(getattr(instance, field)) for field in fields)
             self._instances[key].append(instance)
 
         return self._instances
 
     def get(self, **lookup_fields):
-        Key = namedtuple("Key", list(lookup_fields.keys()))
-
-        instances = self._get_instances(self.queryset, Key)
-        key = Key(**{k: str(v) for k, v in lookup_fields.items()})
+        # Plain tuples, so no namedtuple class is created on every call.
+        instances = self._get_instances(self.queryset, lookup_fields)
+        key = tuple(str(v) for v in lookup_fields.values())
         result = instances.get(key, [])
 
         if len(result) == 1:
@@ -1042,7 +1054,9 @@ class ManyToManyWidget(RelatedModelWidgetMixin, Widget):
             QuerySet
             if no value provided.
         """
-        if not value:
+        if not value and (
+            isinstance(value, bool) or not isinstance(value, (int, float))
+        ):
             return self.model.objects.none()
         queryset = self.get_queryset(value, row, **kwargs)
         if isinstance(value, (float, int)):

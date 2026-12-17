@@ -1,4 +1,5 @@
 import os
+import tempfile
 from io import StringIO
 from unittest import mock
 from urllib.parse import urlencode
@@ -44,19 +45,15 @@ class ImportPreviewPaginationTests(AdminTestMixin, TestCase):
         ]
 
     def _tmp_name(self, response):
-        return response.context["confirm_form"].initial["import_file_name"]
+        # the full storage name: TempFolderStorage names are absolute paths
+        return os.path.join(tempfile.gettempdir(), self._get_tmp_storage_name(response))
 
     def _pagination_get_params(self, response, **page_kwargs):
         # Build the GET query params that the in-page pagination links carry.
         # Only the temporary-storage filename (a server-generated random id)
         # is round-tripped; everything else is kept server-side in the
         # session.
-        confirm_form = response.context["confirm_form"]
-        params = {
-            "import_file_name": os.path.basename(
-                confirm_form.initial["import_file_name"]
-            )
-        }
+        params = {"import_file_name": self._get_tmp_storage_name(response)}
         params.update(page_kwargs)
         return params
 
@@ -273,7 +270,7 @@ class ImportPreviewPaginationTests(AdminTestMixin, TestCase):
         post_response = self._post_csv(_build_csv(4))
         params = self._pagination_get_params(post_response, page=2)
         # the default TempFolderStorage keeps the upload on disk
-        os.remove(post_response.context["confirm_form"].initial["import_file_name"])
+        os.remove(self._tmp_name(post_response))
 
         response = self.client.get(self.book_import_url, params)
         self.assertEqual(response.status_code, 200)
@@ -444,18 +441,15 @@ class ImportPreviewPaginationTests(AdminTestMixin, TestCase):
         # confirm form still carries the full name on every page so the
         # confirm step opens the same file.
         post_response = self._post_csv(_build_csv(5))
-        post_initial = post_response.context["confirm_form"].initial
-        basename = os.path.basename(post_initial["import_file_name"])
+        full_name = self._tmp_name(post_response)
+        basename = os.path.basename(full_name)
         body = post_response.content.decode()
         self.assertIn(f"?import_file_name={basename}&page=2", body)
-        self.assertNotIn(f"?import_file_name={post_initial['import_file_name']}", body)
+        self.assertNotIn(full_name, body)
 
         params = self._pagination_get_params(post_response, page=2)
         get_response = self.client.get(self.book_import_url, params)
-        self.assertEqual(
-            get_response.context["confirm_form"].initial["import_file_name"],
-            post_initial["import_file_name"],
-        )
+        self.assertEqual(self._tmp_name(get_response), full_name)
 
     @override_settings(IMPORT_EXPORT_PREVIEW_PAGE_SIZE=2)
     def test_custom_import_form_field_survives_pagination(self):
