@@ -141,7 +141,9 @@ class ResultTest(SimpleTestCase):
                 return None
 
         row_result = RowResult()
-        with translation.override("es"):
+        # 'de' has a translation for this message, so the test fails if the
+        # message is passed to gettext
+        with translation.override("de"):
             row_result.add_instance_info(UnserializableBook())
         mock_logger.debug.assert_called_once()
         message = mock_logger.debug.call_args.args[0]
