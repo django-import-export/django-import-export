@@ -56,7 +56,7 @@ class ExportFunctionalityTest(TestCase):
         Book.objects.create(name="Second book", author=Author.objects.create())
         Book.objects.create(name="Third book", author=Author.objects.create())
 
-        with self.assertNumQueries(3):
+        with self.assertNumQueries(2):
             dataset = self.resource.export(Book.objects.prefetch_related("categories"))
             self.assertEqual(dataset.dict[0]["author"], author.pk)
             self.assertEqual(len(dataset), 3)
@@ -67,7 +67,7 @@ class ExportFunctionalityTest(TestCase):
             self.assertEqual(len(dataset), 1)
 
     def test_export_prefetch_related(self):
-        with self.assertNumQueries(3):
+        with self.assertNumQueries(2):
             dataset = self.resource.export(
                 queryset=Book.objects.prefetch_related("categories").all()
             )

@@ -280,6 +280,19 @@ Breaking changes
   See `issue 2189 <https://github.com/django-import-export/django-import-export/issues/2189>`_ and
   `PR 2190 <https://github.com/django-import-export/django-import-export/pull/2190>`_.
 
+* **Exports of querysets which use** ``prefetch_related()`` now read the rows with ``QuerySet.iterator(chunk_size=...)``
+  instead of a ``Paginator``, so the export no longer runs a ``COUNT`` query and one ``LIMIT``/``OFFSET`` query per
+  chunk.  Prefetched relations are still loaded once per :attr:`~import_export.options.ResourceOptions.chunk_size`
+  rows, and a prefetched queryset without ordering is still exported in primary key order.  Sliced querysets with
+  ``prefetch_related()``, which used to raise ``TypeError``, can now be exported.
+
+  On PostgreSQL, ``iterator()`` uses a server-side cursor.  If your connection goes through PgBouncer in transaction
+  pooling mode, set ``DISABLE_SERVER_SIDE_CURSORS`` to ``True`` for that database, as
+  `Django recommends <https://docs.djangoproject.com/en/stable/ref/databases/#transaction-pooling-server-side-cursors>`_.
+  Exports of querysets without ``prefetch_related()`` already used ``iterator()``.
+
+  See `PR NNNN <https://github.com/django-import-export/django-import-export/pull/NNNN>`_.
+
 Removed deprecations
 """"""""""""""""""""
 

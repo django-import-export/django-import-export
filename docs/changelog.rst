@@ -25,6 +25,7 @@ Enhancements
 - Paginate the admin import preview (`2148 <https://github.com/django-import-export/django-import-export/issues/2148>`_)
 - Added :meth:`~import_export.admin.ImportMixin.get_import_preview_form_data` to control which import form values are held in the session during the import preview (`2230 <https://github.com/django-import-export/django-import-export/issues/2230>`_)
 - Pass ``tmp_storage_name`` to :meth:`~import_export.admin.ImportMixin.get_preview_result` so that an override can cache the import preview result (`2229 <https://github.com/django-import-export/django-import-export/issues/2229>`_)
+- Export querysets which use ``prefetch_related()`` with ``QuerySet.iterator(chunk_size=...)`` instead of ``Paginator``, avoiding the ``COUNT`` and ``OFFSET`` queries and allowing sliced querysets (`NNNN <https://github.com/django-import-export/django-import-export/pull/NNNN>`_)
 
 Fixes
 #####
