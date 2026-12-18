@@ -233,7 +233,7 @@ class ImportCommandTest(TestCase):
         err = self.err.getvalue()
         self.assertIn("Line number: 2 - published:", err)
         self.assertIn("the import was not rolled back", err)
-        self.assertIn("up to 1 new", err)
+        self.assertIn("some rows may have been saved", err)
         self.assertEqual(Book.objects.count(), 1)
 
     def test_import_command_bulk_errors_without_transactions(self):
@@ -256,8 +256,8 @@ class ImportCommandTest(TestCase):
         err = self.err.getvalue()
         self.assertIn("IntegrityError", err)
         self.assertIn("the import was not rolled back", err)
-        self.assertNotIn("Saved: 3 new", err)
-        self.assertIn("up to 3 new", err)
+        self.assertIn("some rows may have been saved", err)
+        self.assertNotIn("3 new", err)
 
     def test_import_command_with_base_errors(self):
         with tempfile.NamedTemporaryFile(mode="w+", suffix=".csv") as tmp_csv:

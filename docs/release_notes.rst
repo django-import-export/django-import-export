@@ -86,8 +86,7 @@ Breaking changes
   exited with status ``0``. If you rely on the valid rows being saved, fix or remove the invalid rows and run the
   import again. If transactions are disabled (``IMPORT_EXPORT_USE_TRANSACTIONS = False`` or
   ``Meta.use_transactions = False``), nothing is rolled back and some rows may stay saved. The command then warns that
-  rows may have been saved and prints an upper bound, for example "up to 2 new"; fewer rows may have been saved, for
-  example when a bulk insert with ``use_bulk`` fails. Check which rows were saved before running the import again, so
+  rows may have been saved, without saying how many. Check which rows were saved before running the import again, so
   that they are not imported twice.
   See `issue 2244 <https://github.com/django-import-export/django-import-export/issues/2244>`_.
 

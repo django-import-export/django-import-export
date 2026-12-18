@@ -59,7 +59,7 @@ Usage
 If any row has errors or fails validation, the command prints the affected line numbers to stderr and exits
 with status ``1``. The whole import is rolled back, so no rows are saved, unless transactions are disabled
 with ``IMPORT_EXPORT_USE_TRANSACTIONS`` or ``use_transactions``; in that case it warns that some rows may have
-been saved and prints an upper bound for how many. Check which rows were saved before running the import again.
+been saved. Check which rows were saved before running the import again.
 Otherwise it prints a summary and exits with status ``0``.
 
 Example

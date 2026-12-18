@@ -119,20 +119,16 @@ class Command(BaseCommand):
                     )
         if has_errors or has_validation_errors:
             if not dry_run and not self._uses_transactions(resource):
-                # result.totals counts rows by import type, not rows written:
-                # with use_bulk, rows are counted when they are queued, even if
-                # the bulk write fails later, so the totals are an upper bound
+                # no counts are given, because result.totals does not say how
+                # many rows were written: with use_bulk a row is counted when it
+                # is queued, even if the bulk write fails later, and a row which
+                # is saved and then raises (for example in save_m2m()) is
+                # counted as an error
                 self.stderr.write(
                     self.style.WARNING(
                         "Transactions are disabled, so the import was not rolled "
-                        "back and some rows may have been saved (up to {} new, "
-                        "{} updated and {} deleted {}). Check which rows were "
-                        "saved before running the import again.".format(
-                            result.totals[RowResult.IMPORT_TYPE_NEW],
-                            result.totals[RowResult.IMPORT_TYPE_UPDATE],
-                            result.totals[RowResult.IMPORT_TYPE_DELETE],
-                            resource._meta.model._meta.verbose_name_plural,
-                        )
+                        "back and some rows may have been saved. Check which rows "
+                        "were saved before running the import again."
                     )
                 )
             sys.exit(1)
