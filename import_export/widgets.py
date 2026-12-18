@@ -700,6 +700,15 @@ class RelatedModelWidgetMixin:
             value = resolve_model(value)
         self._model = value
 
+    @staticmethod
+    def _is_blank(value):
+        if isinstance(value, str):
+            return not value.strip()
+        if isinstance(value, numbers.Number):
+            # Zero is a valid lookup value, but False still means no relation.
+            return value is False
+        return not value
+
 
 class ForeignKeyWidget(RelatedModelWidgetMixin, Widget):
     """
@@ -803,7 +812,7 @@ class ForeignKeyWidget(RelatedModelWidgetMixin, Widget):
         :raises: ``ObjectDoesNotExist`` if no valid instance can be found.
         """
         val = super().clean(value)
-        if val:
+        if not self._is_blank(val):
             if self.use_natural_foreign_keys:
                 return self.get_instance_by_natural_key(value)
             else:
@@ -1054,12 +1063,10 @@ class ManyToManyWidget(RelatedModelWidgetMixin, Widget):
             QuerySet
             if no value provided.
         """
-        if not value and (
-            isinstance(value, bool) or not isinstance(value, (int, float))
-        ):
+        if self._is_blank(value):
             return self.model.objects.none()
         queryset = self.get_queryset(value, row, **kwargs)
-        if isinstance(value, (float, int)):
+        if isinstance(value, numbers.Number):
             ids = [int(value)]
         else:
             ids = value.split(self.separator)
