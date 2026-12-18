@@ -291,7 +291,7 @@ Breaking changes
   `Django recommends <https://docs.djangoproject.com/en/stable/ref/databases/#transaction-pooling-server-side-cursors>`_.
   Exports of querysets without ``prefetch_related()`` already used ``iterator()``.
 
-  See `PR NNNN <https://github.com/django-import-export/django-import-export/pull/NNNN>`_.
+  See `PR 2255 <https://github.com/django-import-export/django-import-export/pull/2255>`_.
 
 Removed deprecations
 """"""""""""""""""""
