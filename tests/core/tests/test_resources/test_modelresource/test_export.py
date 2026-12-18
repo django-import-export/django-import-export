@@ -11,7 +11,7 @@ from django.test import TestCase
 
 from import_export import widgets
 from import_export.fields import Field
-from import_export.resources import ModelResource
+from import_export.resources import ModelResource, Resource, _is_many_to_many_path
 
 
 class ExportFunctionalityTest(TestCase):
@@ -263,3 +263,23 @@ class ExportFunctionalityTest(TestCase):
         self.assertEqual(dataset.dict[0]["Author Name"], "Ian Fleming")
         self.assertEqual(dataset.dict[0]["Author Birthdate"], "")
         self.assertEqual(dataset.dict[0]["Custom Attribute"], "")
+
+
+class IsManyToManyPathTest(TestCase):
+    def test_paths(self):
+        self.assertTrue(_is_many_to_many_path(Book, "categories"))
+        self.assertFalse(_is_many_to_many_path(Book, "author"))
+        self.assertFalse(_is_many_to_many_path(Book, "missing"))
+        self.assertFalse(_is_many_to_many_path(Book, "name__categories"))
+
+
+class NonModelResourceExportTest(TestCase):
+    def test_export_queryset_is_not_prefetched(self):
+        class _Resource(Resource):
+            name = Field(attribute="name")
+
+        Book.objects.create(name="Some book")
+        with mock.patch.object(QuerySet, "prefetch_related") as prefetch:
+            dataset = _Resource().export(queryset=Book.objects.all())
+        prefetch.assert_not_called()
+        self.assertEqual(dataset.dict[0]["name"], "Some book")
