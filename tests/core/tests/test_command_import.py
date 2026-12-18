@@ -7,7 +7,7 @@ from unittest.mock import patch
 from core.models import Book
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from import_export.formats.base_formats import XLSX
 from import_export.resources import ModelResource, modelresource_factory
@@ -27,6 +27,12 @@ CSV_CONTENT_WITH_VALIDATION_ERRORS = """\
 name,published
 Valid book,2026-01-02
 Invalid book,not-a-date
+"""
+
+CSV_CONTENT_WITH_ERRORS_AND_VALIDATION_ERRORS = """\
+id,name,published
+,Invalid book,not-a-date
+xx,Book with a bad id,2026-01-02
 """
 
 
@@ -167,6 +173,50 @@ class ImportCommandTest(TestCase):
         self.assertIn("Line number: 2 - published:", err)
         self.assertNotIn("Import finished", err)
         self.assertEqual(Book.objects.count(), 0)
+
+    def test_import_command_errors_and_validation_errors(self):
+        # rows with errors must not hide the rows which failed validation
+        with tempfile.NamedTemporaryFile(mode="w+", suffix=".csv") as tmp_csv:
+            tmp_csv.write(CSV_CONTENT_WITH_ERRORS_AND_VALIDATION_ERRORS)
+            tmp_csv.seek(0)
+            with self.assertRaises(SystemExit) as cm:
+                call_command(
+                    "import",
+                    "core.Book",
+                    tmp_csv.name,
+                    stdout=self.out,
+                    stderr=self.err,
+                    interactive=False,
+                )
+
+        self.assertEqual(cm.exception.code, 1)
+        err = self.err.getvalue()
+        self.assertIn("Import errors!", err)
+        self.assertIn("Line number: 2 - ", err)
+        self.assertIn("Import validation errors!", err)
+        self.assertIn("Line number: 1 - published:", err)
+
+    @override_settings(IMPORT_EXPORT_USE_TRANSACTIONS=False)
+    def test_import_command_validation_errors_without_transactions(self):
+        # without a transaction the valid rows stay saved, so say so
+        with tempfile.NamedTemporaryFile(mode="w+", suffix=".csv") as tmp_csv:
+            tmp_csv.write(CSV_CONTENT_WITH_VALIDATION_ERRORS)
+            tmp_csv.seek(0)
+            with self.assertRaises(SystemExit) as cm:
+                call_command(
+                    "import",
+                    "core.Book",
+                    tmp_csv.name,
+                    stdout=self.out,
+                    stderr=self.err,
+                    interactive=False,
+                )
+
+        self.assertEqual(cm.exception.code, 1)
+        err = self.err.getvalue()
+        self.assertIn("Line number: 2 - published:", err)
+        self.assertIn("the import was not rolled back. Saved: 1 new", err)
+        self.assertEqual(Book.objects.count(), 1)
 
     def test_import_command_with_base_errors(self):
         with tempfile.NamedTemporaryFile(mode="w+", suffix=".csv") as tmp_csv:

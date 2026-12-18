@@ -1,6 +1,7 @@
 import sys
 
 from django.core.management.base import BaseCommand, CommandError
+from django.db import connections
 
 from import_export.command_utils import (
     get_default_format_names,
@@ -94,7 +95,10 @@ class Command(BaseCommand):
                 )
             )
 
-        if result.has_errors():
+        has_errors = result.has_errors()
+        has_validation_errors = result.has_validation_errors()
+
+        if has_errors:
             self.stderr.write(self.style.ERROR("Import errors!"))
             for error in result.base_errors:
                 self.stderr.write(repr(error.error), self.style.ERROR)
@@ -103,8 +107,7 @@ class Command(BaseCommand):
                     self.stderr.write(
                         self.style.ERROR(f"Line number: {line} - {repr(error.error)}")
                     )
-            sys.exit(1)
-        elif result.has_validation_errors():
+        if has_validation_errors:
             self.stderr.write(self.style.ERROR("Import validation errors!"))
             for invalid_row in result.invalid_rows:
                 for field, messages in invalid_row.error_dict.items():
@@ -114,15 +117,36 @@ class Command(BaseCommand):
                             f"{field}: {'; '.join(messages)}"
                         )
                     )
+        if has_errors or has_validation_errors:
+            if not dry_run and not self._uses_transactions(resource):
+                self.stderr.write(
+                    self.style.WARNING(
+                        "Transactions are disabled, so the import was not rolled "
+                        "back. Saved: {} new, {} updated and {} deleted {}.".format(
+                            result.totals[RowResult.IMPORT_TYPE_NEW],
+                            result.totals[RowResult.IMPORT_TYPE_UPDATE],
+                            result.totals[RowResult.IMPORT_TYPE_DELETE],
+                            resource._meta.model._meta.verbose_name_plural,
+                        )
+                    )
+                )
             sys.exit(1)
-        else:
-            success_message = (
-                "Import finished: {} new, {} updated, {} deleted and {} skipped {}."
-            ).format(
-                result.totals[RowResult.IMPORT_TYPE_NEW],
-                result.totals[RowResult.IMPORT_TYPE_UPDATE],
-                result.totals[RowResult.IMPORT_TYPE_DELETE],
-                result.totals[RowResult.IMPORT_TYPE_SKIP],
-                resource._meta.model._meta.verbose_name_plural,
-            )
-            self.stderr.write(self.style.NOTICE(success_message))
+
+        success_message = (
+            "Import finished: {} new, {} updated, {} deleted and {} skipped {}."
+        ).format(
+            result.totals[RowResult.IMPORT_TYPE_NEW],
+            result.totals[RowResult.IMPORT_TYPE_UPDATE],
+            result.totals[RowResult.IMPORT_TYPE_DELETE],
+            result.totals[RowResult.IMPORT_TYPE_SKIP],
+            resource._meta.model._meta.verbose_name_plural,
+        )
+        self.stderr.write(self.style.NOTICE(success_message))
+
+    @staticmethod
+    def _uses_transactions(resource):
+        connection = connections[resource.get_db_connection_name()]
+        supports_transactions = getattr(
+            connection.features, "supports_transactions", False
+        )
+        return bool(resource.get_use_transactions() and supports_transactions)
