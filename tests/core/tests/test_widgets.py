@@ -9,7 +9,7 @@ from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 import tablib
-from core.models import Author, Book, Category
+from core.models import Author, Book, Category, WithFloatField
 from django.apps import apps
 from django.db import connection
 from django.test import TestCase, skipUnlessDBFeature
@@ -1024,6 +1024,26 @@ class CachedForeignKeyWidgetTest(TestCase):
 
     def test_clean_integral_float(self):
         self.assertEqual(self.widget.clean(float(self.author.pk)), self.author)
+
+    def test_clean_integral_float_float_field(self):
+        # a stored 1.0 and an imported 1.0 must give the same cache key
+        widget = widgets.CachedForeignKeyWidget(WithFloatField, field="f")
+        obj = WithFloatField.objects.create(f=1.0)
+        for value in (1.0, 1, "1"):
+            with self.subTest(value=value):
+                self.assertEqual(widget.clean(value), obj)
+
+    def test_clean_integral_float_decimal_field(self):
+        widget = widgets.CachedForeignKeyWidget(Book, field="price")
+        book = Book.objects.create(name="Priced", price=Decimal("1.00"))
+        for value in (1.0, 1, Decimal("1.0")):
+            with self.subTest(value=value):
+                self.assertEqual(widget.clean(value), book)
+
+    def test_clean_non_integral_float_decimal_field(self):
+        widget = widgets.CachedForeignKeyWidget(Book, field="price")
+        book = Book.objects.create(name="Priced", price=Decimal("1.50"))
+        self.assertEqual(widget.clean(Decimal("1.50")), book)
 
     def test_clean_non_integral_float(self):
         widget = widgets.CachedForeignKeyWidget(Author, field="name")

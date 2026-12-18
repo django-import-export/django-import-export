@@ -56,6 +56,24 @@ def _is_blank(value):
     )
 
 
+def _cache_key_part(value):
+    """
+    Returns the string used in a ``CachedForeignKeyWidget`` cache key.
+
+    A float or ``Decimal`` with no fractional part is converted to an integer
+    first, because ``ForeignKeyWidget.clean()`` looks up ``1.0`` as ``1``.
+    """
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    elif (
+        isinstance(value, Decimal)
+        and value.is_finite()
+        and value == value.to_integral_value()
+    ):
+        value = int(value)
+    return str(value)
+
+
 class _ParseDateTimeMixin:
     """Internal Mixin for shared logic with date and datetime conversions."""
 
@@ -905,7 +923,7 @@ class _CachedQuerySetWrapper:
 
         self._instances = defaultdict(list)
         for instance in queryset:
-            key = tuple(str(getattr(instance, field)) for field in fields)
+            key = tuple(_cache_key_part(getattr(instance, field)) for field in fields)
             self._instances[key].append(instance)
 
         return self._instances
@@ -913,7 +931,7 @@ class _CachedQuerySetWrapper:
     def get(self, **lookup_fields):
         # Plain tuples, so no namedtuple class is created on every call.
         instances = self._get_instances(self.queryset, lookup_fields)
-        key = tuple(str(v) for v in lookup_fields.values())
+        key = tuple(_cache_key_part(v) for v in lookup_fields.values())
         result = instances.get(key, [])
 
         if len(result) == 1:
