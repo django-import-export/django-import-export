@@ -23,6 +23,7 @@ Enhancements
 - ``ForeignKeyWidget``, ``CachedForeignKeyWidget`` and ``ManyToManyWidget`` now accept the related model as an ``"app_label.ModelName"`` string, resolved via the app registry (`2202 <https://github.com/django-import-export/django-import-export/issues/2202>`_)
 - Refactor bulk updates to use attribute not field (`2145 <https://github.com/django-import-export/django-import-export/issues/2145>`_)
 - Paginate the admin import preview (`2148 <https://github.com/django-import-export/django-import-export/issues/2148>`_)
+- Export prefetches the many-to-many fields that it renders with ``ManyToManyWidget``, instead of running one query per row for each of them. Querysets with ``prefetch_related()`` are now read with ``QuerySet.iterator(chunk_size=...)``, which prefetches per chunk, so export no longer runs a ``COUNT`` query (`PRNUM <https://github.com/django-import-export/django-import-export/pull/PRNUM>`_)
 - Added :meth:`~import_export.admin.ImportMixin.get_import_preview_form_data` to control which import form values are held in the session during the import preview (`2230 <https://github.com/django-import-export/django-import-export/issues/2230>`_)
 - Pass ``tmp_storage_name`` to :meth:`~import_export.admin.ImportMixin.get_preview_result` so that an override can cache the import preview result (`2229 <https://github.com/django-import-export/django-import-export/issues/2229>`_)
 

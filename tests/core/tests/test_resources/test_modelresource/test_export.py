@@ -1,12 +1,15 @@
 from datetime import date
+from unittest import mock
 
 import tablib
 from core.admin import BookResource
-from core.models import Author, Book, EBook
-from django.db.models import CharField, Value
+from core.models import Author, Book, Category, EBook
+from django.db import connection
+from django.db.models import CharField, Prefetch, QuerySet, Value
 from django.db.models.functions import Cast, JSONObject, TruncDate
 from django.test import TestCase
 
+from import_export import widgets
 from import_export.fields import Field
 from import_export.resources import ModelResource
 
@@ -56,7 +59,7 @@ class ExportFunctionalityTest(TestCase):
         Book.objects.create(name="Second book", author=Author.objects.create())
         Book.objects.create(name="Third book", author=Author.objects.create())
 
-        with self.assertNumQueries(3):
+        with self.assertNumQueries(2):
             dataset = self.resource.export(Book.objects.prefetch_related("categories"))
             self.assertEqual(dataset.dict[0]["author"], author.pk)
             self.assertEqual(len(dataset), 3)
@@ -67,11 +70,93 @@ class ExportFunctionalityTest(TestCase):
             self.assertEqual(len(dataset), 1)
 
     def test_export_prefetch_related(self):
-        with self.assertNumQueries(3):
+        with self.assertNumQueries(2):
             dataset = self.resource.export(
                 queryset=Book.objects.prefetch_related("categories").all()
             )
             self.assertEqual(len(dataset), 1)
+
+    def test_export_prefetches_many_to_many_fields(self):
+        fiction = Category.objects.create(name="Fiction")
+        poetry = Category.objects.create(name="Poetry")
+        self.book.categories.set([fiction, poetry])
+        for i in range(5):
+            Book.objects.create(name=f"Book {i}").categories.set([poetry])
+
+        with self.assertNumQueries(2):
+            dataset = self.resource.export(queryset=Book.objects.order_by("pk"))
+
+        self.assertEqual(len(dataset), 6)
+        self.assertEqual(dataset.dict[0]["categories"], f"{fiction.pk},{poetry.pk}")
+        self.assertEqual(dataset.dict[1]["categories"], str(poetry.pk))
+
+    def test_export_keeps_existing_prefetch(self):
+        self.book.categories.add(Category.objects.create(name="Fiction"))
+        queryset = Book.objects.prefetch_related(
+            Prefetch("categories", queryset=Category.objects.none())
+        )
+        with self.assertNumQueries(1):
+            dataset = self.resource.export(queryset=queryset)
+        self.assertEqual(dataset.dict[0]["categories"], "")
+
+    def test_export_does_not_prefetch_unselected_many_to_many(self):
+        queryset = Book.objects.all()
+        with mock.patch.object(QuerySet, "prefetch_related") as prefetch:
+            self.resource.export(queryset=queryset, export_fields=["id", "name"])
+        prefetch.assert_not_called()
+
+    def test_export_does_not_prefetch_dehydrated_many_to_many(self):
+        class _BookResource(BookResource):
+            def dehydrate_categories(self, book):
+                return "-"
+
+        Book.objects.create(name="Another book")
+        with self.assertNumQueries(1):
+            dataset = _BookResource().export(queryset=Book.objects.all())
+        self.assertEqual(dataset.dict[0]["categories"], "-")
+
+    def test_export_values_queryset_is_not_prefetched(self):
+        with self.assertNumQueries(1):
+            dataset = self.resource.export(queryset=Book.objects.values())
+        self.assertEqual(dataset.dict[0]["name"], "Some book")
+        self.assertEqual(dataset.dict[0]["categories"], "")
+
+    def test_export_combined_queryset_is_not_prefetched(self):
+        Book.objects.create(name="Another book")
+        queryset = Book.objects.filter(name="Some book").union(
+            Book.objects.filter(name="Another book")
+        )
+        dataset = self.resource.export(queryset=queryset)
+        self.assertEqual(len(dataset), 2)
+
+    def test_export_skips_prefetch_for_chunks_above_query_param_limit(self):
+        class _BookResource(BookResource):
+            class Meta:
+                chunk_size = 10
+
+        Book.objects.create(name="Another book")
+        with (
+            mock.patch.object(
+                type(connection.features),
+                "max_query_params",
+                new_callable=mock.PropertyMock,
+                return_value=5,
+            ),
+            self.assertNumQueries(3),
+        ):
+            _BookResource().export(queryset=Book.objects.order_by("pk"))
+
+    def test_export_reverse_many_to_many_query_name_is_not_prefetched(self):
+        class CategoryResource(ModelResource):
+            book = Field(attribute="book", widget=widgets.ManyToManyWidget(Book))
+
+            class Meta:
+                model = Category
+                fields = ("id", "book")
+
+        self.book.categories.add(Category.objects.create(name="Fiction"))
+        dataset = CategoryResource().export(queryset=Category.objects.all())
+        self.assertEqual(dataset.dict[0]["book"], "")
 
     def test_export_handles_named_queryset_parameter(self):
         class _BookResource(BookResource):

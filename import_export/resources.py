@@ -9,14 +9,17 @@ from warnings import warn
 import tablib
 from diff_match_patch import diff_match_patch
 from django.conf import settings
-from django.core.exceptions import ImproperlyConfigured, ValidationError
+from django.core.exceptions import (
+    FieldDoesNotExist,
+    ImproperlyConfigured,
+    ValidationError,
+)
 from django.core.management.color import no_style
-from django.core.paginator import Paginator
 from django.db import connections, router
 from django.db.models import Model, fields
 from django.db.models.fields.related import ForeignKey
 from django.db.models.manager import BaseManager
-from django.db.models.query import QuerySet
+from django.db.models.query import ModelIterable, QuerySet
 from django.db.transaction import TransactionManagementError, set_rollback
 from django.utils.encoding import force_str
 from django.utils.safestring import mark_safe
@@ -29,8 +32,28 @@ from .results import Error, Result, RowResult
 from .utils import atomic_if_using_transaction, get_related_model
 
 logger = logging.getLogger(__name__)
+
 # Set default logging handler to avoid "No handler found" warnings.
 logger.addHandler(logging.NullHandler())
+
+
+def _is_many_to_many_path(model, path):
+    """Whether ``path`` (``"a__b"``) leads from ``model`` to a many-to-many."""
+    field = None
+    for name in path.split("__"):
+        if model is None:
+            return False
+        try:
+            field = model._meta.get_field(name)
+        except FieldDoesNotExist:
+            return False
+        if field.auto_created and not field.concrete:
+            # get_field() also finds a reverse relation by its query name, but
+            # only its accessor name works as an attribute and as a lookup.
+            if name != field.get_accessor_name():
+                return False
+        model = field.related_model
+    return field is not None and field.many_to_many
 
 
 def has_natural_foreign_key(model):
@@ -1262,18 +1285,12 @@ class Resource(metaclass=DeclarativeMetaclass):
     def iter_queryset(self, queryset):
         if not isinstance(queryset, QuerySet):
             yield from queryset
-        elif queryset._prefetch_related_lookups:
-            # Django's queryset.iterator ignores prefetch_related which might result
-            # in an excessive amount of db calls. Therefore we use pagination
-            # as a work-around
-            if not queryset.query.order_by:
-                # Paginator() throws a warning if there is no sorting
-                # attached to the queryset
-                queryset = queryset.order_by("pk")
-            paginator = Paginator(queryset, self.get_chunk_size())
-            for index in range(paginator.num_pages):
-                yield from paginator.get_page(index + 1)
         else:
+            if queryset._prefetch_related_lookups and not queryset.ordered:
+                # Keep the pk order these exports used to have.
+                queryset = queryset.order_by("pk")
+            # With a chunk_size, iterator() also runs the queryset's
+            # prefetch_related lookups, once per chunk.
             yield from queryset.iterator(chunk_size=self.get_chunk_size())
 
     def export(self, queryset=None, **kwargs):
@@ -1290,6 +1307,7 @@ class Resource(metaclass=DeclarativeMetaclass):
             queryset = self.get_queryset()
         queryset = self.filter_export(queryset, **kwargs)
         export_fields = kwargs.get("export_fields", None)
+        queryset = self._prefetch_export_relations(queryset, export_fields)
         headers = self.get_export_headers(selected_fields=export_fields)
         dataset = tablib.Dataset(headers=headers)
 
@@ -1300,6 +1318,13 @@ class Resource(metaclass=DeclarativeMetaclass):
         self.after_export(queryset, dataset, **kwargs)
 
         return dataset
+
+    def _prefetch_export_relations(self, queryset, selected_fields=None):
+        return queryset
+
+    def _has_dehydrate_method(self, field):
+        dehydrate_method = field.get_dehydrate_method(self.get_field_name(field))
+        return callable(dehydrate_method) or hasattr(self, dehydrate_method)
 
     def _select_field(self, target_field_name):
         # select field from fields based on either declared name or column name
@@ -1545,6 +1570,38 @@ class ModelResource(Resource, metaclass=ModelDeclarativeMetaclass):
         want to limit the returned queryset.
         """
         return self._meta.model.objects.all()
+
+    def _prefetch_export_relations(self, queryset, selected_fields=None):
+        """
+        Prefetch the many-to-many relations that exported fields render with
+        ``ManyToManyWidget``, so that the export does not run a query per row
+        for each of them. Lookups the queryset already prefetches are kept.
+        """
+        if (
+            not isinstance(queryset, QuerySet)
+            or queryset._iterable_class is not ModelIterable
+            or queryset.query.combinator
+        ):
+            return queryset
+        max_params = connections[queryset.db].features.max_query_params
+        if max_params is not None and self.get_chunk_size() > max_params:
+            # The prefetch query would put a whole chunk of pks in one IN ().
+            return queryset
+        prefetched = {
+            getattr(lookup, "prefetch_to", lookup)
+            for lookup in queryset._prefetch_related_lookups
+        }
+        lookups = []
+        for field in self.get_export_fields(selected_fields):
+            if (
+                isinstance(field.widget, widgets.ManyToManyWidget)
+                and field.attribute
+                and field.attribute not in prefetched
+                and not self._has_dehydrate_method(field)
+                and _is_many_to_many_path(queryset.model, field.attribute)
+            ):
+                lookups.append(field.attribute)
+        return queryset.prefetch_related(*lookups) if lookups else queryset
 
     def init_instance(self, row=None):
         """

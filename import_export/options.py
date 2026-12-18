@@ -96,8 +96,8 @@ class ResourceOptions:
 
     chunk_size = None
     """
-    Controls the chunk_size argument of Queryset.iterator or,
-    if prefetch_related is used, the per_page attribute of Paginator.
+    Controls the chunk_size argument of Queryset.iterator, which also sets how
+    many rows each prefetch_related query covers.
     """
 
     skip_diff = False
