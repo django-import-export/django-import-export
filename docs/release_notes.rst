@@ -291,6 +291,12 @@ Breaking changes
   `Django recommends <https://docs.djangoproject.com/en/stable/ref/databases/#transaction-pooling-server-side-cursors>`_.
   Exports of querysets without ``prefetch_related()`` already used ``iterator()``.
 
+  The rows are now read through a single query which stays open for the whole export, where each ``Paginator`` page
+  was fetched completely before its rows were exported.  If your resource writes to the exported table during the
+  export (for example in a ``dehydrate_<field>`` method or an ``export_resource()`` override), rows can be skipped
+  or exported twice on SQLite: see
+  `Isolation when using QuerySet.iterator() <https://docs.djangoproject.com/en/stable/ref/databases/#isolation-when-using-queryset-iterator>`_.
+
   See `PR 2255 <https://github.com/django-import-export/django-import-export/pull/2255>`_.
 
 Removed deprecations
