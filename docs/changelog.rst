@@ -29,6 +29,7 @@ Enhancements
 Fixes
 #####
 
+- Fixed ``ForeignKeyWidget.clean()`` (and ``CachedForeignKeyWidget``) treating a numeric ``0`` as an empty value instead of looking up the related object (`2242 <https://github.com/django-import-export/django-import-export/issues/2242>`_)
 - Fixed ``ManyToManyWidget.clean()`` treating a numeric ``0`` as an empty value (`2238 <https://github.com/django-import-export/django-import-export/pull/2238>`_)
 - Fixed an admin import failing with an unhandled exception after its rows were saved when a model's ``__str__`` raises or returns a non-string. Such rows get no log entry and a warning is logged (`2241 <https://github.com/django-import-export/django-import-export/issues/2241>`_)
 - Fixed ``DurationWidget.clean()`` silently importing unparseable strings and the number ``0`` as ``None``; it now raises ``ValueError`` for any value which is neither empty nor a parseable duration, and interprets numeric input as seconds (`2227 <https://github.com/django-import-export/django-import-export/issues/2227>`_)

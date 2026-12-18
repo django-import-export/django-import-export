@@ -45,6 +45,35 @@ def format_datetime(value, datetime_format):
     return value.strftime(format_)
 
 
+def _is_blank(value):
+    """
+    Returns ``True`` if an imported value for a related model lookup is empty.
+
+    A numeric ``0`` is a valid identifier, so it is not blank.  ``False`` is blank.
+    """
+    return not value and (
+        isinstance(value, bool) or not isinstance(value, (int, float))
+    )
+
+
+def _cache_key_part(value):
+    """
+    Returns the string used in a ``CachedForeignKeyWidget`` cache key.
+
+    A float or ``Decimal`` with no fractional part is converted to an integer
+    first, because ``ForeignKeyWidget.clean()`` looks up ``1.0`` as ``1`` first.
+    """
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    elif (
+        isinstance(value, Decimal)
+        and value.is_finite()
+        and value == value.to_integral_value()
+    ):
+        value = int(value)
+    return str(value)
+
+
 class _ParseDateTimeMixin:
     """Internal Mixin for shared logic with date and datetime conversions."""
 
@@ -803,16 +832,23 @@ class ForeignKeyWidget(RelatedModelWidgetMixin, Widget):
         :raises: ``ObjectDoesNotExist`` if no valid instance can be found.
         """
         val = super().clean(value)
-        if val:
-            if self.use_natural_foreign_keys:
-                return self.get_instance_by_natural_key(value)
-            else:
-                obj = self.get_instance_by_lookup_fields(value, row, **kwargs)
-                if self.key_is_id:
-                    return obj.pk
-                return obj
-        else:
+        if self.use_natural_foreign_keys:
+            # a number is never a valid natural key, so 0 is treated as empty here
+            return self.get_instance_by_natural_key(value) if val else None
+        if _is_blank(val):
             return None
+        if isinstance(value, float) and value.is_integer():
+            # xlrd reads every numeric cell as a float, so look up 1.0 as 1
+            # first, then as 1.0 for a text field which holds "1.0"
+            try:
+                obj = self.get_instance_by_lookup_fields(int(value), row, **kwargs)
+            except ObjectDoesNotExist:
+                obj = self.get_instance_by_lookup_fields(value, row, **kwargs)
+        else:
+            obj = self.get_instance_by_lookup_fields(value, row, **kwargs)
+        if self.key_is_id:
+            return obj.pk
+        return obj
 
     def get_instance_by_natural_key(self, value):
         # natural keys will always be a tuple, which ends up as a json list.
@@ -892,16 +928,23 @@ class _CachedQuerySetWrapper:
 
         self._instances = defaultdict(list)
         for instance in queryset:
-            key = tuple(str(getattr(instance, field)) for field in fields)
+            values = [getattr(instance, field) for field in fields]
+            key = tuple(_cache_key_part(v) for v in values)
             self._instances[key].append(instance)
+            # also index the plain str() form, so that a string such as "1.00"
+            # still matches a stored Decimal("1.00")
+            str_key = tuple(str(v) for v in values)
+            if str_key != key:
+                self._instances[str_key].append(instance)
 
         return self._instances
 
     def get(self, **lookup_fields):
         # Plain tuples, so no namedtuple class is created on every call.
         instances = self._get_instances(self.queryset, lookup_fields)
-        key = tuple(str(v) for v in lookup_fields.values())
-        result = instances.get(key, [])
+        values = lookup_fields.values()
+        key = tuple(_cache_key_part(v) for v in values)
+        result = instances.get(key) or instances.get(tuple(str(v) for v in values), [])
 
         if len(result) == 1:
             return result[0]
@@ -1054,9 +1097,7 @@ class ManyToManyWidget(RelatedModelWidgetMixin, Widget):
             QuerySet
             if no value provided.
         """
-        if not value and (
-            isinstance(value, bool) or not isinstance(value, (int, float))
-        ):
+        if _is_blank(value):
             return self.model.objects.none()
         queryset = self.get_queryset(value, row, **kwargs)
         if isinstance(value, (float, int)):
