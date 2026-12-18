@@ -49,11 +49,15 @@ def _is_blank(value):
     """
     Returns ``True`` if an imported value for a related model lookup is empty.
 
-    A numeric ``0`` is a valid identifier, so it is not blank.  ``False`` is blank.
+    A numeric ``0`` (including ``Decimal``, ``Fraction``, and NumPy integers) is a
+    valid identifier, so it is not blank.  ``False`` and whitespace-only strings are
+    blank.
     """
-    return not value and (
-        isinstance(value, bool) or not isinstance(value, (int, float))
-    )
+    if isinstance(value, str):
+        return not value.strip()
+    if isinstance(value, numbers.Number):
+        return isinstance(value, bool) and not value
+    return not value
 
 
 def _cache_key_part(value):
@@ -1100,8 +1104,11 @@ class ManyToManyWidget(RelatedModelWidgetMixin, Widget):
         if _is_blank(value):
             return self.model.objects.none()
         queryset = self.get_queryset(value, row, **kwargs)
-        if isinstance(value, (float, int)):
-            ids = [int(value)]
+        if isinstance(value, numbers.Number):
+            int_value = int(value)
+            if value != int_value:
+                raise ValueError(f"Value '{value}' is not an integer.")
+            ids = [int_value]
         else:
             ids = value.split(self.separator)
             ids = filter(None, [i.strip() for i in ids])
