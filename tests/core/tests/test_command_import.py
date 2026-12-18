@@ -4,7 +4,7 @@ from io import BytesIO, StringIO, TextIOWrapper
 from unittest import mock
 from unittest.mock import patch
 
-from core.models import Book
+from core.models import Book, Category
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
@@ -42,6 +42,23 @@ class BookResourceWithError(ModelResource):
 
     class Meta:
         model = Book
+
+
+CSV_CONTENT_WITH_DUPLICATE_CATEGORY = """\
+name
+Category 1
+Category 2
+Category 1
+"""
+
+
+class CategoryBulkResource(ModelResource):
+    class Meta:
+        model = Category
+        fields = ("name",)
+        import_id_fields = ()
+        use_bulk = True
+        use_transactions = False
 
 
 class ImportCommandTest(TestCase):
@@ -215,8 +232,32 @@ class ImportCommandTest(TestCase):
         self.assertEqual(cm.exception.code, 1)
         err = self.err.getvalue()
         self.assertIn("Line number: 2 - published:", err)
-        self.assertIn("the import was not rolled back. Saved: 1 new", err)
+        self.assertIn("the import was not rolled back", err)
+        self.assertIn("up to 1 new", err)
         self.assertEqual(Book.objects.count(), 1)
+
+    def test_import_command_bulk_errors_without_transactions(self):
+        # with use_bulk, rows are counted when they are queued, so a failed
+        # bulk_create() leaves totals for rows which were never saved
+        with tempfile.NamedTemporaryFile(mode="w+", suffix=".csv") as tmp_csv:
+            tmp_csv.write(CSV_CONTENT_WITH_DUPLICATE_CATEGORY)
+            tmp_csv.seek(0)
+            with self.assertRaises(SystemExit) as cm:
+                call_command(
+                    "import",
+                    "core.tests.test_command_import.CategoryBulkResource",
+                    tmp_csv.name,
+                    stdout=self.out,
+                    stderr=self.err,
+                    interactive=False,
+                )
+
+        self.assertEqual(cm.exception.code, 1)
+        err = self.err.getvalue()
+        self.assertIn("IntegrityError", err)
+        self.assertIn("the import was not rolled back", err)
+        self.assertNotIn("Saved: 3 new", err)
+        self.assertIn("up to 3 new", err)
 
     def test_import_command_with_base_errors(self):
         with tempfile.NamedTemporaryFile(mode="w+", suffix=".csv") as tmp_csv:

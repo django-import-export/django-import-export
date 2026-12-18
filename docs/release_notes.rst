@@ -85,8 +85,10 @@ Breaking changes
   back the whole import. Previously the valid rows were saved, the invalid rows were not reported, and the command
   exited with status ``0``. If you rely on the valid rows being saved, fix or remove the invalid rows and run the
   import again. If transactions are disabled (``IMPORT_EXPORT_USE_TRANSACTIONS = False`` or
-  ``Meta.use_transactions = False``), nothing is rolled back: the valid rows stay saved and the command prints how
-  many, so remove those rows from the file before running it again.
+  ``Meta.use_transactions = False``), nothing is rolled back and some rows may stay saved. The command then warns that
+  rows may have been saved and prints an upper bound, for example "up to 2 new"; fewer rows may have been saved, for
+  example when a bulk insert with ``use_bulk`` fails. Check which rows were saved before running the import again, so
+  that they are not imported twice.
   See `issue 2244 <https://github.com/django-import-export/django-import-export/issues/2244>`_.
 
 * This release fixes an issue with form field name clashes (see `2108
