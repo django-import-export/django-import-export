@@ -97,8 +97,8 @@ Breaking changes
                 return None
             return super().clean(value, row, **kwargs)
 
-  In addition, a float with no fractional part (xls files store every number as a float) is now converted to an
-  integer before the lookup, so ``1.0`` is looked up as ``1``.
+  In addition, a float with no fractional part (xls files store every number as a float) is now looked up as an
+  integer first: for ``1.0``, ``1`` is tried first, and ``1.0`` second if no related object matches ``1``.
 
   If the foreign key column is one of the resource's ``import_id_fields``, a ``0`` with no matching related object
   now fails like any other unmatched value: with the default instance loader the row is reported as an error, and

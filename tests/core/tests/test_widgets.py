@@ -857,6 +857,15 @@ class ForeignKeyWidgetTest(TestCase):
         author = Author.objects.create(name="1.5")
         self.assertEqual(widget.clean(1.5), author)
 
+    def test_clean_integral_float_text_field(self):
+        # 2.0 is looked up as 2 first, then as 2.0
+        widget = widgets.ForeignKeyWidget(Author, field="name")
+        for name in ("2", "2.0"):
+            with self.subTest(name=name):
+                author = Author.objects.create(name=name)
+                self.assertEqual(widget.clean(2.0), author)
+                author.delete()
+
     def test_render(self):
         self.assertEqual(self.widget.render(self.author), self.author.pk)
 
@@ -1045,10 +1054,31 @@ class CachedForeignKeyWidgetTest(TestCase):
         book = Book.objects.create(name="Priced", price=Decimal("1.50"))
         self.assertEqual(widget.clean(Decimal("1.50")), book)
 
+    def test_clean_string_float_field(self):
+        # a CSV exported from a FloatField holds "1.0"
+        widget = widgets.CachedForeignKeyWidget(WithFloatField, field="f")
+        obj = WithFloatField.objects.create(f=1.0)
+        self.assertEqual(widget.clean("1.0"), obj)
+
+    def test_clean_string_decimal_field(self):
+        # a CSV exported from a DecimalField holds "1.00"
+        widget = widgets.CachedForeignKeyWidget(Book, field="price")
+        book = Book.objects.create(name="Priced", price=Decimal("1.00"))
+        self.assertEqual(widget.clean("1.00"), book)
+
     def test_clean_non_integral_float(self):
         widget = widgets.CachedForeignKeyWidget(Author, field="name")
         author = Author.objects.create(name="1.5")
         self.assertEqual(widget.clean(1.5), author)
+
+    def test_clean_integral_float_text_field(self):
+        # 2.0 is looked up as 2 first, then as 2.0
+        for name in ("2", "2.0"):
+            with self.subTest(name=name):
+                widget = widgets.CachedForeignKeyWidget(Author, field="name")
+                author = Author.objects.create(name=name)
+                self.assertEqual(widget.clean(2.0), author)
+                author.delete()
 
     def test_render(self):
         self.assertEqual(self.widget.render(self.author), self.author.pk)

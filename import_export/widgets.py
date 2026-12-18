@@ -61,7 +61,7 @@ def _cache_key_part(value):
     Returns the string used in a ``CachedForeignKeyWidget`` cache key.
 
     A float or ``Decimal`` with no fractional part is converted to an integer
-    first, because ``ForeignKeyWidget.clean()`` looks up ``1.0`` as ``1``.
+    first, because ``ForeignKeyWidget.clean()`` looks up ``1.0`` as ``1`` first.
     """
     if isinstance(value, float) and value.is_integer():
         value = int(value)
@@ -839,8 +839,13 @@ class ForeignKeyWidget(RelatedModelWidgetMixin, Widget):
             return None
         if isinstance(value, float) and value.is_integer():
             # xlrd reads every numeric cell as a float, so look up 1.0 as 1
-            value = int(value)
-        obj = self.get_instance_by_lookup_fields(value, row, **kwargs)
+            # first, then as 1.0 for a text field which holds "1.0"
+            try:
+                obj = self.get_instance_by_lookup_fields(int(value), row, **kwargs)
+            except ObjectDoesNotExist:
+                obj = self.get_instance_by_lookup_fields(value, row, **kwargs)
+        else:
+            obj = self.get_instance_by_lookup_fields(value, row, **kwargs)
         if self.key_is_id:
             return obj.pk
         return obj
@@ -923,16 +928,23 @@ class _CachedQuerySetWrapper:
 
         self._instances = defaultdict(list)
         for instance in queryset:
-            key = tuple(_cache_key_part(getattr(instance, field)) for field in fields)
+            values = [getattr(instance, field) for field in fields]
+            key = tuple(_cache_key_part(v) for v in values)
             self._instances[key].append(instance)
+            # also index the plain str() form, so that a string such as "1.00"
+            # still matches a stored Decimal("1.00")
+            str_key = tuple(str(v) for v in values)
+            if str_key != key:
+                self._instances[str_key].append(instance)
 
         return self._instances
 
     def get(self, **lookup_fields):
         # Plain tuples, so no namedtuple class is created on every call.
         instances = self._get_instances(self.queryset, lookup_fields)
-        key = tuple(_cache_key_part(v) for v in lookup_fields.values())
-        result = instances.get(key, [])
+        values = lookup_fields.values()
+        key = tuple(_cache_key_part(v) for v in values)
+        result = instances.get(key) or instances.get(tuple(str(v) for v in values), [])
 
         if len(result) == 1:
             return result[0]
