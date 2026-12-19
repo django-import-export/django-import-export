@@ -29,6 +29,7 @@ Enhancements
 Fixes
 #####
 
+- Fixed ``DateTimeWidget.is_equal()`` treating the two occurrences of a repeated hour as the same instant when both datetimes share a time zone.
 - Fixed the ``import`` management command reporting success and exiting with status ``0`` when rows failed validation. It now lists the invalid rows and fields, rolls back the import if transactions are enabled (otherwise it warns that some rows may have been saved), and exits with status ``1`` (`2244 <https://github.com/django-import-export/django-import-export/issues/2244>`_)
 - Fixed ``ForeignKeyWidget.clean()`` (and ``CachedForeignKeyWidget``) treating a numeric ``0`` as an empty value instead of looking up the related object (`2242 <https://github.com/django-import-export/django-import-export/issues/2242>`_)
 - Fixed ``ManyToManyWidget.clean()`` treating a numeric ``0`` as an empty value (`2238 <https://github.com/django-import-export/django-import-export/pull/2238>`_)
