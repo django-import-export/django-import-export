@@ -74,6 +74,46 @@ Breaking changes
   behaviour, review them.
   See `issue 2227 <https://github.com/django-import-export/django-import-export/issues/2227>`_.
 
+* :class:`~import_export.widgets.ManyToManyWidget` no longer treats a numeric ``0`` (for example, from an xlsx
+  cell) as an empty value. Previously ``clean()`` returned an empty queryset, which cleared the relation; the value
+  is now looked up like any other, so a related object whose lookup field matches ``0`` is assigned. If no related
+  object matches, the relation is still cleared. ``None``, empty strings and ``False`` continue to be treated as
+  empty. If any of your imports use ``0`` to mean "no related objects", review them.
+  See `PR 2238 <https://github.com/django-import-export/django-import-export/pull/2238>`_.
+
+* The ``import`` management command now reports every row which fails validation, exits with status ``1``, and rolls
+  back the whole import. Previously the valid rows were saved, the invalid rows were not reported, and the command
+  exited with status ``0``. If you rely on the valid rows being saved, fix or remove the invalid rows and run the
+  import again. If transactions are disabled (``IMPORT_EXPORT_USE_TRANSACTIONS = False`` or
+  ``Meta.use_transactions = False``), nothing is rolled back and some rows may stay saved. The command then warns that
+  rows may have been saved, without saying how many. Check which rows were saved before running the import again, so
+  that they are not imported twice.
+  See `issue 2244 <https://github.com/django-import-export/django-import-export/issues/2244>`_.
+
+* :class:`~import_export.widgets.ForeignKeyWidget` and :class:`~import_export.widgets.CachedForeignKeyWidget` no
+  longer treat a numeric ``0`` (for example, from an xlsx cell) as an empty value. Previously ``clean()`` returned
+  ``None``; the value is now looked up like any other, and ``ObjectDoesNotExist`` is raised if no related object
+  matches. ``None``, empty strings and ``False`` continue to be treated as empty, as does ``0`` when
+  ``use_natural_foreign_keys`` is set.
+
+  If any of your imports use ``0`` to mean "no related object", replace it with an empty value in
+  :meth:`~import_export.resources.Resource.before_import_row`, or override ``clean()`` in a widget subclass, for
+  example::
+
+    class ZeroIsEmptyForeignKeyWidget(ForeignKeyWidget):
+        def clean(self, value, row=None, **kwargs):
+            if value == 0:
+                return None
+            return super().clean(value, row, **kwargs)
+
+  In addition, a float with no fractional part (xls files store every number as a float) is now looked up as an
+  integer first: for ``1.0``, ``1`` is tried first, and ``1.0`` second if no related object matches ``1``.
+
+  If the foreign key column is one of the resource's ``import_id_fields``, a ``0`` with no matching related object
+  now fails like any other unmatched value: with the default instance loader the row is reported as an error, and
+  with ``CachedInstanceLoader`` the import stops with ``DoesNotExist``. Previously the row was imported as new.
+  See `issue 2242 <https://github.com/django-import-export/django-import-export/issues/2242>`_.
+
 * This release fixes an issue with form field name clashes (see `2108
   <https://github.com/django-import-export/django-import-export/pull/2108>`_).
 

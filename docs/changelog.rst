@@ -30,9 +30,14 @@ Fixes
 #####
 
 - Fixed ``DateTimeWidget.is_equal()`` treating the two occurrences of a repeated hour as the same instant when both datetimes share a time zone.
+- Fixed the ``import`` management command reporting success and exiting with status ``0`` when rows failed validation. It now lists the invalid rows and fields, rolls back the import if transactions are enabled (otherwise it warns that some rows may have been saved), and exits with status ``1`` (`2244 <https://github.com/django-import-export/django-import-export/issues/2244>`_)
+- Fixed ``ForeignKeyWidget.clean()`` (and ``CachedForeignKeyWidget``) treating a numeric ``0`` as an empty value instead of looking up the related object (`2242 <https://github.com/django-import-export/django-import-export/issues/2242>`_)
+- Fixed ``ManyToManyWidget.clean()`` treating a numeric ``0`` as an empty value (`2238 <https://github.com/django-import-export/django-import-export/pull/2238>`_)
+- Fixed an admin import failing with an unhandled exception after its rows were saved when a model's ``__str__`` raises or returns a non-string. Such rows get no log entry and a warning is logged (`2241 <https://github.com/django-import-export/django-import-export/issues/2241>`_)
 - Fixed ``DurationWidget.clean()`` silently importing unparseable strings and the number ``0`` as ``None``; it now raises ``ValueError`` for any value which is neither empty nor a parseable duration, and interprets numeric input as seconds (`2227 <https://github.com/django-import-export/django-import-export/issues/2227>`_)
 - Fixed ``DurationWidget.clean()`` rejecting native ``timedelta`` values, and returning ``None`` for ``timedelta(0)``, for example when re-importing durations read from an xlsx file (`2224 <https://github.com/django-import-export/django-import-export/pull/2224>`_)
 - Fixed slow Admin action exports and high memory usage on large querysets by validating only the submitted primary keys instead of loading every primary key in the export queryset. Selected primary keys containing null characters are now rejected (`2189 <https://github.com/django-import-export/django-import-export/issues/2189>`_, `2190 <https://github.com/django-import-export/django-import-export/pull/2190>`_)
+- The ``%s through import_export`` log entry message and the ``force_str()`` failure debug message are intentionally not translated, because the first is stored in the database and the second is log output. Removed the ``gettext`` call which was applied to them after interpolation (`2220 <https://github.com/django-import-export/django-import-export/issues/2220>`_)
 - Fixed ``DateWidget.clean()`` returning datetime instances so that xlsx round-trips of ``DateField`` values are correctly detected as unchanged by ``skip_row()`` (`2195 <https://github.com/django-import-export/django-import-export/issues/2195>`_, `2208 <https://github.com/django-import-export/django-import-export/pull/2208>`_)
 - Fixed import / export links being hidden when an admin mixin from another library declares ``change_list_template`` as a read-only property (e.g. django-admin-sortable2).  The import / export change list template now extends the template Django would otherwise have used, resolved on each request (`2205 <https://github.com/django-import-export/django-import-export/issues/2205>`_)
 - Fixed the import preview diff showing a spurious change for values which the widget considers equal but which render differently, for example a ``DecimalField`` value of ``1803.60`` imported from an xlsx cell as ``1803.6`` (`2199 <https://github.com/django-import-export/django-import-export/issues/2199>`_)
@@ -63,9 +68,12 @@ Documentation
 - Fixed ``Resource`` docstrings emitting ``unknown document`` warnings in downstream projects that pull the docs in via ``autodoc`` + ``intersphinx``, by referencing the target pages with ``:ref:`` and an explicit label instead of ``:doc:`` (`2188 <https://github.com/django-import-export/django-import-export/issues/2188>`_)
 - Clarified in the docs that additional import form fields must also be declared on the confirm form (`2198 <https://github.com/django-import-export/django-import-export/pull/2198>`_)
 - Added FAQ entry describing how to avoid files being written to storage twice when importing file fields via the Admin UI (`2201 <https://github.com/django-import-export/django-import-export/issues/2201>`_)
+- Documented how to avoid a query per row when exporting related fields, using ``select_related()`` and ``prefetch_related()`` (`2254 <https://github.com/django-import-export/django-import-export/pull/2254>`_)
 
 Performance
 ###########
+
+- Sped up :class:`~import_export.widgets.CachedForeignKeyWidget` lookups by using plain tuples as cache keys instead of building a ``namedtuple`` class for every row (`2249 <https://github.com/django-import-export/django-import-export/pull/2249>`_)
 
 i18n
 ####

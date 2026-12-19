@@ -9,10 +9,10 @@ from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 import tablib
-from core.models import Author, Book, Category
+from core.models import Author, Book, Category, WithFloatField
 from django.apps import apps
 from django.db import connection
-from django.test import TestCase
+from django.test import TestCase, skipUnlessDBFeature
 from django.test.utils import CaptureQueriesContext, override_settings
 from django.utils import timezone
 
@@ -827,6 +827,55 @@ class ForeignKeyWidgetTest(TestCase):
     def test_clean_empty(self):
         self.assertEqual(self.widget.clean(""), None)
 
+    def test_clean_none(self):
+        self.assertEqual(self.widget.clean(None), None)
+
+    def test_clean_numeric_zero(self):
+        widget = widgets.ForeignKeyWidget(Author, field="name")
+        author = Author.objects.create(name="0")
+        for value in (0, 0.0, "0"):
+            with self.subTest(value=value):
+                self.assertEqual(widget.clean(value), author)
+
+    @skipUnlessDBFeature("allows_auto_pk_0")
+    def test_clean_numeric_zero_pk(self):
+        author = Author.objects.create(pk=0, name="Zero")
+        for value in (0, 0.0):
+            with self.subTest(value=value):
+                self.assertEqual(self.widget.clean(value), author)
+
+    def test_clean_numeric_zero_missing(self):
+        for value in (0, 0.0):
+            with self.subTest(value=value):
+                with self.assertRaises(Author.DoesNotExist):
+                    self.widget.clean(value)
+
+    def test_clean_false(self):
+        self.assertIsNone(self.widget.clean(False))
+
+    def test_clean_numeric_zero_natural_foreign_key(self):
+        widget = widgets.ForeignKeyWidget(Author, use_natural_foreign_keys=True)
+        for value in (0, 0.0):
+            with self.subTest(value=value):
+                self.assertIsNone(widget.clean(value))
+
+    def test_clean_integral_float(self):
+        self.assertEqual(self.widget.clean(float(self.author.pk)), self.author)
+
+    def test_clean_non_integral_float(self):
+        widget = widgets.ForeignKeyWidget(Author, field="name")
+        author = Author.objects.create(name="1.5")
+        self.assertEqual(widget.clean(1.5), author)
+
+    def test_clean_integral_float_text_field(self):
+        # 2.0 is looked up as 2 first, then as 2.0
+        widget = widgets.ForeignKeyWidget(Author, field="name")
+        for name in ("2", "2.0"):
+            with self.subTest(name=name):
+                author = Author.objects.create(name=name)
+                self.assertEqual(widget.clean(2.0), author)
+                author.delete()
+
     def test_render(self):
         self.assertEqual(self.widget.render(self.author), self.author.pk)
 
@@ -959,6 +1008,87 @@ class CachedForeignKeyWidgetTest(TestCase):
 
     def test_clean_empty(self):
         self.assertEqual(self.widget.clean(""), None)
+
+    def test_clean_none(self):
+        self.assertEqual(self.widget.clean(None), None)
+
+    def test_clean_numeric_zero(self):
+        widget = widgets.CachedForeignKeyWidget(Author, field="name")
+        author = Author.objects.create(name="0")
+        for value in (0, 0.0, "0"):
+            with self.subTest(value=value):
+                self.assertEqual(widget.clean(value), author)
+
+    @skipUnlessDBFeature("allows_auto_pk_0")
+    def test_clean_numeric_zero_pk(self):
+        author = Author.objects.create(pk=0, name="Zero")
+        for value in (0, 0.0):
+            with self.subTest(value=value):
+                self.assertEqual(self.widget.clean(value), author)
+
+    def test_clean_numeric_zero_missing(self):
+        for value in (0, 0.0):
+            with self.subTest(value=value):
+                with self.assertRaises(Author.DoesNotExist):
+                    self.widget.clean(value)
+
+    def test_clean_false(self):
+        self.assertIsNone(self.widget.clean(False))
+
+    def test_clean_numeric_zero_natural_foreign_key(self):
+        widget = widgets.CachedForeignKeyWidget(Author, use_natural_foreign_keys=True)
+        for value in (0, 0.0):
+            with self.subTest(value=value):
+                self.assertIsNone(widget.clean(value))
+
+    def test_clean_integral_float(self):
+        self.assertEqual(self.widget.clean(float(self.author.pk)), self.author)
+
+    def test_clean_integral_float_float_field(self):
+        # a stored 1.0 and an imported 1.0 must give the same cache key
+        widget = widgets.CachedForeignKeyWidget(WithFloatField, field="f")
+        obj = WithFloatField.objects.create(f=1.0)
+        for value in (1.0, 1, "1"):
+            with self.subTest(value=value):
+                self.assertEqual(widget.clean(value), obj)
+
+    def test_clean_integral_float_decimal_field(self):
+        widget = widgets.CachedForeignKeyWidget(Book, field="price")
+        book = Book.objects.create(name="Priced", price=Decimal("1.00"))
+        for value in (1.0, 1, Decimal("1.0")):
+            with self.subTest(value=value):
+                self.assertEqual(widget.clean(value), book)
+
+    def test_clean_non_integral_float_decimal_field(self):
+        widget = widgets.CachedForeignKeyWidget(Book, field="price")
+        book = Book.objects.create(name="Priced", price=Decimal("1.50"))
+        self.assertEqual(widget.clean(Decimal("1.50")), book)
+
+    def test_clean_string_float_field(self):
+        # a CSV exported from a FloatField holds "1.0"
+        widget = widgets.CachedForeignKeyWidget(WithFloatField, field="f")
+        obj = WithFloatField.objects.create(f=1.0)
+        self.assertEqual(widget.clean("1.0"), obj)
+
+    def test_clean_string_decimal_field(self):
+        # a CSV exported from a DecimalField holds "1.00"
+        widget = widgets.CachedForeignKeyWidget(Book, field="price")
+        book = Book.objects.create(name="Priced", price=Decimal("1.00"))
+        self.assertEqual(widget.clean("1.00"), book)
+
+    def test_clean_non_integral_float(self):
+        widget = widgets.CachedForeignKeyWidget(Author, field="name")
+        author = Author.objects.create(name="1.5")
+        self.assertEqual(widget.clean(1.5), author)
+
+    def test_clean_integral_float_text_field(self):
+        # 2.0 is looked up as 2 first, then as 2.0
+        for name in ("2", "2.0"):
+            with self.subTest(name=name):
+                widget = widgets.CachedForeignKeyWidget(Author, field="name")
+                author = Author.objects.create(name=name)
+                self.assertEqual(widget.clean(2.0), author)
+                author.delete()
 
     def test_render(self):
         self.assertEqual(self.widget.render(self.author), self.author.pk)
@@ -1196,6 +1326,18 @@ class ManyToManyWidget(TestCase):
         cleaned_data = self.widget.clean(value)
         self.assertEqual(len(cleaned_data), 1)
         self.assertIn(self.cat1, cleaned_data)
+
+    def test_clean_zero_int(self):
+        cat0 = Category.objects.create(name="0")
+        self.assertQuerySetEqual(self.widget_name.clean(0), [cat0])
+
+    def test_clean_zero_float(self):
+        cat0 = Category.objects.create(name="0")
+        self.assertQuerySetEqual(self.widget_name.clean(0.0), [cat0])
+
+    def test_clean_false(self):
+        Category.objects.create(name="0")
+        self.assertQuerySetEqual(self.widget_name.clean(False), [])
 
     def test_render(self):
         self.assertEqual(
