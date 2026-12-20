@@ -359,6 +359,11 @@ Deprecations
   :meth:`~import_export.resources.Resource.get_user_visible_export_fields` for export contexts instead.
   This change ensures that import and export operations show their respective field sets correctly in admin forms.
 
+* ``Diff`` has moved to ``import_export.diff``.  ``from import_export.resources import Diff`` still works, but is
+  deprecated and will be removed in a future release.  If you subclass ``Diff`` (for example to return it from
+  :meth:`~import_export.resources.Resource.get_diff_class`), import it from ``import_export.diff`` instead.
+  See `issue 2200 <https://github.com/django-import-export/django-import-export/issues/2200>`_.
+
 v4.4.7
 ------
 
