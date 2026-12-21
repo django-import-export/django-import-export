@@ -332,6 +332,26 @@ Breaking changes
 
   See `PR 2255 <https://github.com/django-import-export/django-import-export/pull/2255>`_.
 
+* **Formula escaping on export.**  This only affects you if you have set
+  :ref:`IMPORT_EXPORT_ESCAPE_FORMULAE_ON_EXPORT` to ``True``.
+
+  Previously, a single leading ``=`` was removed from each exported value, which left values such as ``==2+2``,
+  ``+2+2``, ``-2+2``, ``@SUM(1+1)`` and formulae preceded by whitespace able to be evaluated by a spreadsheet
+  application.
+
+  Exported values are now handled as follows:
+
+  * A string whose first non-whitespace character is ``=``, ``+``, ``-`` or ``@`` (or the full-width form of one of
+    these) is prefixed with a single quote, and nothing is removed.  ``=SUM(1+1)`` is now exported as ``'=SUM(1+1)``
+    where it was previously exported as ``SUM(1+1)``.  Values such as ``+44 20 7946 0000`` and ``@username`` are
+    also prefixed.
+  * Signed numbers held as strings, such as ``-5`` or ``+1.5``, are not modified.
+  * Values which are not strings (numbers, dates, ``None``) are no longer converted to strings.  In XLSX, XLS and ODS
+    exports they are written as native cell types, and ``None`` is written as an empty cell instead of the text
+    ``None``.
+
+  If you process exported files, or import them again, allow for the leading single quote.
+
 Removed deprecations
 """"""""""""""""""""
 

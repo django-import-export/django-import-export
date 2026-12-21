@@ -2,7 +2,10 @@
 # correct class for the file format.
 # e.g. add openpyxl imports to the XLSXFormat class
 # See issue 2004
+import datetime
 import logging
+import numbers
+import re
 from functools import lru_cache
 
 import tablib
@@ -11,6 +14,22 @@ from django.utils.translation import gettext_lazy as _
 from tablib.formats import registry
 
 logger = logging.getLogger(__name__)
+
+# Characters which cause a spreadsheet application to evaluate a cell as a
+# formula, including the full-width forms of '=', '+', '-' and '@'.
+FORMULA_PREFIXES = ("=", "+", "-", "@", "\uff1d", "\uff0b", "\uff0d", "\uff20")
+
+# A signed number such as '-5', '+1.5', '-1,234.56' or '-1e3' is not a formula.
+_SIGNED_NUMBER_RE = re.compile(r"[-+][\d.,\s']*\d[\d.,\s']*(?:[eE][-+]?\d+)?")
+
+# Cell values of these types cannot hold a formula and are exported unchanged.
+_FORMULA_SAFE_TYPES = (
+    type(None),
+    numbers.Number,
+    datetime.date,
+    datetime.time,
+    datetime.timedelta,
+)
 
 
 def _ensure_tablib_registry():
@@ -133,13 +152,29 @@ class TablibFormat(Format):
         return hasattr(self.get_format(), "export_set")
 
     def _escape_formulae(self, dataset):
-        def _do_escape(s):
-            return s.replace("=", "", 1) if s.startswith("=") else s
-
-        for r in dataset:
+        for _row in range(len(dataset)):
             row = dataset.lpop()
-            row = [_do_escape(str(cell)) for cell in row]
-            dataset.append(row)
+            dataset.append([self._escape_formula(cell) for cell in row])
+
+    @staticmethod
+    def _escape_formula(value):
+        """
+        Return ``value`` in a form which a spreadsheet application will not
+        evaluate as a formula.
+
+        A string whose first non-whitespace character is one of
+        ``FORMULA_PREFIXES`` is prefixed with a single quote, unless it is a
+        signed number.  Numbers, dates and ``None`` are returned unchanged.
+        """
+        if isinstance(value, _FORMULA_SAFE_TYPES):
+            return value
+        value = str(value)
+        stripped = value.strip()
+        if stripped.startswith(FORMULA_PREFIXES) and not _SIGNED_NUMBER_RE.fullmatch(
+            stripped
+        ):
+            return "'" + value
+        return value
 
 
 class TextFormat(TablibFormat):
