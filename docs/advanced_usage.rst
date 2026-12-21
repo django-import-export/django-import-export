@@ -199,6 +199,16 @@ will be ignored and the native types will be returned.  This is because in most 
 expected in the exported format.  If you need to modify this behavior and enforce string types in "binary" file formats
 then the only way to do this is to override the widget ``render()`` method.
 
+.. note::
+
+    A native datetime cell cannot store a UTC offset.  When ``USE_TZ`` is enabled, datetimes are exported in these
+    formats as local times in the current time zone, with the offset removed, and are interpreted in the current time
+    zone again on import.  A local time which occurs twice when clocks go back (for example ``01:30`` on the last
+    Sunday of October in ``Europe/London``) is always read as the first occurrence, so a value from the second
+    occurrence is imported an hour early.  The same applies to text formats when the widget ``format`` has no offset.
+    If this matters for your data, export to a text format such as CSV using a widget ``format`` which includes the
+    offset (``%z``), or use a time zone without daylight saving changes, such as UTC.
+
 .. seealso::
 
     :doc:`/api_widgets`

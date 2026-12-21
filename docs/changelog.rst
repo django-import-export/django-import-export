@@ -68,6 +68,7 @@ Documentation
 - Clarified in the docs that additional import form fields must also be declared on the confirm form (`2198 <https://github.com/django-import-export/django-import-export/pull/2198>`_)
 - Added FAQ entry describing how to avoid files being written to storage twice when importing file fields via the Admin UI (`2201 <https://github.com/django-import-export/django-import-export/issues/2201>`_)
 - Documented how to avoid a query per row when exporting related fields, using ``select_related()`` and ``prefetch_related()`` (`2254 <https://github.com/django-import-export/django-import-export/pull/2254>`_)
+- Documented that datetimes exported to XLSX, XLS or ODS as native types lose their UTC offset, so a local time which is repeated when clocks go back may not round-trip
 
 Performance
 ###########
