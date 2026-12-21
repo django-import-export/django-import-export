@@ -11,7 +11,6 @@ from diff_match_patch import diff_match_patch
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.core.management.color import no_style
-from django.core.paginator import Paginator
 from django.db import connections, router
 from django.db.models import Model, fields
 from django.db.models.fields.related import ForeignKey
@@ -1262,18 +1261,23 @@ class Resource(metaclass=DeclarativeMetaclass):
     def iter_queryset(self, queryset):
         if not isinstance(queryset, QuerySet):
             yield from queryset
-        elif queryset._prefetch_related_lookups:
-            # Django's queryset.iterator ignores prefetch_related which might result
-            # in an excessive amount of db calls. Therefore we use pagination
-            # as a work-around
-            if not queryset.query.order_by:
-                # Paginator() throws a warning if there is no sorting
-                # attached to the queryset
-                queryset = queryset.order_by("pk")
-            paginator = Paginator(queryset, self.get_chunk_size())
-            for index in range(paginator.num_pages):
-                yield from paginator.get_page(index + 1)
+        elif (
+            queryset._prefetch_related_lookups
+            and queryset._result_cache is not None
+            and queryset.query.order_by
+        ):
+            # An evaluated, ordered prefetched queryset is exported from its
+            # cache, as the Paginator this path used before did.
+            yield from queryset
         else:
+            if (
+                queryset._prefetch_related_lookups
+                and not queryset.query.order_by
+                and not queryset.query.is_sliced
+            ):
+                # Keep the pk order that prefetched exports have always used.
+                queryset = queryset.order_by("pk")
+            # iterator() runs prefetch_related lookups once per chunk.
             yield from queryset.iterator(chunk_size=self.get_chunk_size())
 
     def export(self, queryset=None, **kwargs):
