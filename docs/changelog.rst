@@ -77,6 +77,8 @@ Performance
 i18n
 ####
 
+- Updated Arabic translation (`2257 <https://github.com/django-import-export/django-import-export/pull/2257>`_)
+
 4.4.7 (2026-12-09)
 -------------------
 
