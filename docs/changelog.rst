@@ -36,7 +36,6 @@ Fixes
 - Fixed ``DurationWidget.clean()`` silently importing unparseable strings and the number ``0`` as ``None``; it now raises ``ValueError`` for any value which is neither empty nor a parseable duration, and interprets numeric input as seconds (`2227 <https://github.com/django-import-export/django-import-export/issues/2227>`_)
 - Fixed ``DurationWidget.clean()`` rejecting native ``timedelta`` values, and returning ``None`` for ``timedelta(0)``, for example when re-importing durations read from an xlsx file (`2224 <https://github.com/django-import-export/django-import-export/pull/2224>`_)
 - Fixed slow Admin action exports and high memory usage on large querysets by validating only the submitted primary keys instead of loading every primary key in the export queryset. Selected primary keys containing null characters are now rejected (`2189 <https://github.com/django-import-export/django-import-export/issues/2189>`_, `2190 <https://github.com/django-import-export/django-import-export/pull/2190>`_)
-- The ``%s through import_export`` log entry message and the ``force_str()`` failure debug message are intentionally not translated, because the first is stored in the database and the second is log output. Removed the ``gettext`` call which was applied to them after interpolation (`2220 <https://github.com/django-import-export/django-import-export/issues/2220>`_)
 - Fixed ``DateWidget.clean()`` returning datetime instances so that xlsx round-trips of ``DateField`` values are correctly detected as unchanged by ``skip_row()`` (`2195 <https://github.com/django-import-export/django-import-export/issues/2195>`_, `2208 <https://github.com/django-import-export/django-import-export/pull/2208>`_)
 - Fixed import / export links being hidden when an admin mixin from another library declares ``change_list_template`` as a read-only property (e.g. django-admin-sortable2).  The import / export change list template now extends the template Django would otherwise have used, resolved on each request (`2205 <https://github.com/django-import-export/django-import-export/issues/2205>`_)
 - Fixed the import preview diff showing a spurious change for values which the widget considers equal but which render differently, for example a ``DecimalField`` value of ``1803.60`` imported from an xlsx cell as ``1803.6`` (`2199 <https://github.com/django-import-export/django-import-export/issues/2199>`_)
@@ -52,7 +51,6 @@ Fixes
 - Fixed inconsistent input type passed to ``Format.create_dataset()`` (`2006 <https://github.com/django-import-export/django-import-export/issues/2006>`_, `2197 <https://github.com/django-import-export/django-import-export/pull/2197>`_)
 - Fixed ``import`` management command ignoring ``--encoding`` for file input: the file is now read as ``bytes`` and decoded by the format (`2197 <https://github.com/django-import-export/django-import-export/pull/2197>`_)
 - Fixed the "Select all" toggle on the export form being blocked by a strict Content Security Policy (`2204 <https://github.com/django-import-export/django-import-export/issues/2204>`_)
-- Fixed the ``import_id_fields`` error messages not being translated, because the column names were interpolated before the message was passed to ``gettext``. Added the Spanish translation of both messages (`2219 <https://github.com/django-import-export/django-import-export/issues/2219>`_)
 
 Development
 ###########
@@ -79,6 +77,11 @@ i18n
 
 - Updated Arabic translation (`2257 <https://github.com/django-import-export/django-import-export/pull/2257>`_)
 
+4.4.8 (2026-12-17)
+-------------------
+
+- The ``%s through import_export`` log entry message and the ``force_str()`` failure debug message are intentionally not translated, because the first is stored in the database and the second is log output. Removed the ``gettext`` call which was applied to them after interpolation (`2220 <https://github.com/django-import-export/django-import-export/issues/2220>`_)
+
 4.4.7 (2026-12-09)
 -------------------
 
@@ -93,7 +96,13 @@ i18n
   This fix, and the fix released in 4.4.2, now also cover the parent rows of models which use multi-table inheritance.
   See :ref:`release notes <release_notes_pk_unchanged_on_update>` for details and mitigations.
   (`GHSA-jxgg-j4fr-4v6r <https://github.com/django-import-export/django-import-export/security/advisories/GHSA-jxgg-j4fr-4v6r>`_)
+- Fixed ``AttributeError: module 'sys' has no attribute 'get_int_max_str_digits'`` when importing integer values on Python releases prior to 3.9.14 and 3.10.7.  This was introduced in 4.4.3.  The Python default limit of 4300 digits is used where the function is not available.
 - Fixed ``IntegerWidget`` rejecting every integer if the Python integer string conversion limit had been disabled with ``sys.set_int_max_str_digits(0)``.  This was introduced in 4.4.3.  The default limit of 4300 digits is now applied in this case.
+
+4.4.5 (2026-11-09)
+-------------------
+
+- Fixed the ``import_id_fields`` error messages not being translated, because the column names were interpolated before the message was passed to ``gettext``. Added the Spanish translation of both messages (`2219 <https://github.com/django-import-export/django-import-export/issues/2219>`_)
 
 4.4.4 (2026-10-27)
 -------------------
