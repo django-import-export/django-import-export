@@ -199,6 +199,16 @@ will be ignored and the native types will be returned.  This is because in most 
 expected in the exported format.  If you need to modify this behavior and enforce string types in "binary" file formats
 then the only way to do this is to override the widget ``render()`` method.
 
+.. note::
+
+    A native datetime cell cannot store a UTC offset.  When ``USE_TZ`` is enabled, datetimes are exported in these
+    formats as local times in the current time zone, with the offset removed, and are interpreted in the current time
+    zone again on import.  A local time which occurs twice when clocks go back (for example ``01:30`` on the last
+    Sunday of October in ``Europe/London``) is always read as the first occurrence, so a value from the second
+    occurrence is imported an hour early.  The same applies to text formats when the widget ``format`` has no offset.
+    If this matters for your data, export to a text format such as CSV using a widget ``format`` which includes the
+    offset (``%z``), or use a time zone without daylight saving changes, such as UTC.
+
 .. seealso::
 
     :doc:`/api_widgets`
@@ -1057,6 +1067,48 @@ Filtering querysets during export
 
 You can use :meth:`~import_export.resources.Resource.filter_export` to filter querysets
 during export.  See also :ref:`customize_admin_export_forms`.
+
+.. _export_performance:
+
+Export performance
+==================
+
+Export does not add ``select_related()`` or ``prefetch_related()`` to the queryset.  A field which reads a related
+object therefore runs a query for each exported row:
+
+* a field which uses :class:`~import_export.widgets.ManyToManyWidget` runs one query per row to read the related
+  objects.
+* a field which loads a foreign key object runs one query per row.  This applies to a declared
+  :class:`~import_export.widgets.ForeignKeyWidget` (for example to export the author's name), to
+  ``use_natural_foreign_keys``, and to an ``attribute`` which follows a relation (for example ``author__name``).
+  A foreign key field which is generated from the model exports the stored id and runs no extra query.
+
+To avoid this, add the relations to the export queryset.  Overriding
+:meth:`~import_export.resources.Resource.filter_export` covers both the Admin UI and programmatic exports, because
+it receives the queryset in both cases::
+
+    class BookResource(resources.ModelResource):
+
+        def filter_export(self, queryset, **kwargs):
+            return queryset.select_related("author").prefetch_related("categories")
+
+        class Meta:
+            model = Book
+
+Alternatively, pass a prepared queryset to :meth:`~import_export.resources.Resource.export`, or override
+:meth:`~import_export.admin.ExportMixin.get_export_queryset` if only the Admin UI export needs it::
+
+    class BookAdmin(ImportExportModelAdmin):
+
+        def get_export_queryset(self, request):
+            return super().get_export_queryset(request).prefetch_related("categories")
+
+Prefetched relations are loaded once for each :attr:`~import_export.options.ResourceOptions.chunk_size` rows, so
+exporting 1000 books with the default chunk size of 100 runs 10 queries for ``categories``, not 1000.  A queryset
+which uses ``prefetch_related()`` and has no ordering is exported in primary key order.
+
+A :ref:`dehydrate method<advanced_data_manipulation_on_export>` which reads related objects needs the same
+treatment.
 
 Modify dataset after export
 ===========================

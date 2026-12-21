@@ -81,6 +81,39 @@ Breaking changes
   empty. If any of your imports use ``0`` to mean "no related objects", review them.
   See `PR 2238 <https://github.com/django-import-export/django-import-export/pull/2238>`_.
 
+* The ``import`` management command now reports every row which fails validation, exits with status ``1``, and rolls
+  back the whole import. Previously the valid rows were saved, the invalid rows were not reported, and the command
+  exited with status ``0``. If you rely on the valid rows being saved, fix or remove the invalid rows and run the
+  import again. If transactions are disabled (``IMPORT_EXPORT_USE_TRANSACTIONS = False`` or
+  ``Meta.use_transactions = False``), nothing is rolled back and some rows may stay saved. The command then warns that
+  rows may have been saved, without saying how many. Check which rows were saved before running the import again, so
+  that they are not imported twice.
+  See `issue 2244 <https://github.com/django-import-export/django-import-export/issues/2244>`_.
+
+* :class:`~import_export.widgets.ForeignKeyWidget` and :class:`~import_export.widgets.CachedForeignKeyWidget` no
+  longer treat a numeric ``0`` (for example, from an xlsx cell) as an empty value. Previously ``clean()`` returned
+  ``None``; the value is now looked up like any other, and ``ObjectDoesNotExist`` is raised if no related object
+  matches. ``None``, empty strings and ``False`` continue to be treated as empty, as does ``0`` when
+  ``use_natural_foreign_keys`` is set.
+
+  If any of your imports use ``0`` to mean "no related object", replace it with an empty value in
+  :meth:`~import_export.resources.Resource.before_import_row`, or override ``clean()`` in a widget subclass, for
+  example::
+
+    class ZeroIsEmptyForeignKeyWidget(ForeignKeyWidget):
+        def clean(self, value, row=None, **kwargs):
+            if value == 0:
+                return None
+            return super().clean(value, row, **kwargs)
+
+  In addition, a float with no fractional part (xls files store every number as a float) is now looked up as an
+  integer first: for ``1.0``, ``1`` is tried first, and ``1.0`` second if no related object matches ``1``.
+
+  If the foreign key column is one of the resource's ``import_id_fields``, a ``0`` with no matching related object
+  now fails like any other unmatched value: with the default instance loader the row is reported as an error, and
+  with ``CachedInstanceLoader`` the import stops with ``DoesNotExist``. Previously the row was imported as new.
+  See `issue 2242 <https://github.com/django-import-export/django-import-export/issues/2242>`_.
+
 * This release fixes an issue with form field name clashes (see `2108
   <https://github.com/django-import-export/django-import-export/pull/2108>`_).
 
@@ -280,6 +313,25 @@ Breaking changes
   See `issue 2189 <https://github.com/django-import-export/django-import-export/issues/2189>`_ and
   `PR 2190 <https://github.com/django-import-export/django-import-export/pull/2190>`_.
 
+* **Exports of querysets which use** ``prefetch_related()`` now read the rows with ``QuerySet.iterator(chunk_size=...)``
+  instead of a ``Paginator``, so the export no longer runs a ``COUNT`` query and one ``LIMIT``/``OFFSET`` query per
+  chunk.  Prefetched relations are still loaded once per :attr:`~import_export.options.ResourceOptions.chunk_size`
+  rows, and a prefetched queryset without ordering is still exported in primary key order.  Sliced querysets with
+  ``prefetch_related()``, which used to raise ``TypeError``, can now be exported.
+
+  On PostgreSQL, ``iterator()`` uses a server-side cursor.  If your connection goes through PgBouncer in transaction
+  pooling mode, set ``DISABLE_SERVER_SIDE_CURSORS`` to ``True`` for that database, as
+  `Django recommends <https://docs.djangoproject.com/en/stable/ref/databases/#transaction-pooling-server-side-cursors>`_.
+  Exports of querysets without ``prefetch_related()`` already used ``iterator()``.
+
+  The rows are now read through a single query which stays open for the whole export, where each ``Paginator`` page
+  was fetched completely before its rows were exported.  If your resource writes to the exported table during the
+  export (for example in a ``dehydrate_<field>`` method or an ``export_resource()`` override), rows can be skipped
+  or exported twice on SQLite: see
+  `Isolation when using QuerySet.iterator() <https://docs.djangoproject.com/en/stable/ref/databases/#isolation-when-using-queryset-iterator>`_.
+
+  See `PR 2255 <https://github.com/django-import-export/django-import-export/pull/2255>`_.
+
 Removed deprecations
 """"""""""""""""""""
 
@@ -325,6 +377,11 @@ Deprecations
   Use :meth:`~import_export.resources.Resource.get_user_visible_import_fields` for import contexts and
   :meth:`~import_export.resources.Resource.get_user_visible_export_fields` for export contexts instead.
   This change ensures that import and export operations show their respective field sets correctly in admin forms.
+
+* ``Diff`` has moved to ``import_export.diff``.  ``from import_export.resources import Diff`` still works, but is
+  deprecated and will be removed in a future release.  If you subclass ``Diff`` (for example to return it from
+  :meth:`~import_export.resources.Resource.get_diff_class`), import it from ``import_export.diff`` instead.
+  See `issue 2200 <https://github.com/django-import-export/django-import-export/issues/2200>`_.
 
 v4.4.7
 ------
