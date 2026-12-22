@@ -1,4 +1,5 @@
 from datetime import date
+from unittest import mock
 
 import tablib
 from core.admin import BookResource
@@ -72,6 +73,26 @@ class ExportFunctionalityTest(TestCase):
                 queryset=Book.objects.prefetch_related("categories").all()
             )
             self.assertEqual(len(dataset), 1)
+
+    def test_export_prefetch_related_uses_model_meta_ordering(self):
+        """
+        A prefetched queryset with no explicit order_by() is exported in the
+        model's Meta.ordering, not in primary key order, matching the export of
+        the same queryset without prefetch_related().
+        """
+        Book.objects.all().delete()
+        for name in ("c", "a", "b"):
+            Book.objects.create(name=name)
+        with mock.patch.object(Book._meta, "ordering", ["name"]):
+            plain = [row[1] for row in self.resource.export(Book.objects.all())]
+            prefetched = [
+                row[1]
+                for row in self.resource.export(
+                    Book.objects.prefetch_related("categories")
+                )
+            ]
+        self.assertEqual(["a", "b", "c"], plain)
+        self.assertEqual(plain, prefetched)
 
     def test_export_handles_named_queryset_parameter(self):
         class _BookResource(BookResource):
