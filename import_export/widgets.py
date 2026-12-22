@@ -640,12 +640,15 @@ class SimpleArrayWidget(Widget):
         Splits the input string by the configured separator. Empty strings result
         in empty arrays rather than arrays containing empty strings.
 
-        :param value: A string containing values separated by the configured separator.
+        :param value: A string containing values separated by the configured separator,
+            or a list or tuple of values, as produced by JSON and YAML imports.
         :param row: The current row being processed.
         :param **kwargs: Optional keyword arguments.
         :returns: A Python list derived from splitting the value by separator.
             Returns an empty list if value is None or empty.
         """
+        if isinstance(value, (list, tuple)):
+            return list(value)
         return value.split(self.separator) if value else []
 
     def render(self, value, **kwargs):
@@ -679,18 +682,24 @@ class JSONWidget(Widget):
         Attempts to parse as valid JSON first, then falls back to single-quote format
         by converting single quotes to double quotes before parsing.
 
-        :param value: A JSON string to be parsed.
+        :param value: A JSON string to be parsed, or an already-parsed value,
+            as produced by JSON and YAML imports.
         :param row: The current row being processed.
         :param **kwargs: Optional keyword arguments.
         :returns: The parsed Python object (dict, list, etc.) or None if value is empty.
         :raises JSONDecodeError: If the value cannot be parsed as JSON.
         """
         val = super().clean(value)
-        if val is not None and val != "":
-            try:
-                return json.loads(val)
-            except json.decoder.JSONDecodeError:
+        if val is None or val == "":
+            return None
+        if not isinstance(val, (str, bytes, bytearray)):
+            return val
+        try:
+            return json.loads(val)
+        except json.decoder.JSONDecodeError:
+            if isinstance(val, str):
                 return json.loads(val.replace("'", '"'))
+            raise
 
     def render(self, value, **kwargs):
         """

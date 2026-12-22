@@ -30,6 +30,7 @@ Enhancements
 Fixes
 #####
 
+- Fixed ``JSONWidget.clean()`` and ``SimpleArrayWidget.clean()`` raising ``TypeError`` / ``AttributeError`` for already-parsed values (dict, list, number, bool), as produced by JSON and YAML imports. Such values are now returned as-is (`1796 <https://github.com/django-import-export/django-import-export/issues/1796>`_)
 - Fixed :ref:`IMPORT_EXPORT_ESCAPE_FORMULAE_ON_EXPORT` not neutralising values starting with ``==``, ``+``, ``-``, ``@`` or whitespace. Formulae are now prefixed with a single quote instead of having a leading ``=`` removed, and non-string values are no longer converted to strings. See :doc:`release notes<release_notes>`
 - Fixed the ``import`` management command reporting success and exiting with status ``0`` when rows failed validation. It now lists the invalid rows and fields, rolls back the import if transactions are enabled (otherwise it warns that some rows may have been saved), and exits with status ``1`` (`2244 <https://github.com/django-import-export/django-import-export/issues/2244>`_)
 - Fixed ``ForeignKeyWidget.clean()`` (and ``CachedForeignKeyWidget``) treating a numeric ``0`` as an empty value instead of looking up the related object (`2242 <https://github.com/django-import-export/django-import-export/issues/2242>`_)
