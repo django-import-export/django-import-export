@@ -1164,7 +1164,7 @@ class Resource(metaclass=DeclarativeMetaclass):
         elif (
             queryset._prefetch_related_lookups
             and queryset._result_cache is not None
-            and queryset.query.order_by
+            and queryset.ordered
         ):
             # An evaluated, ordered prefetched queryset is exported from its
             # cache, as the Paginator this path used before did.
@@ -1172,7 +1172,7 @@ class Resource(metaclass=DeclarativeMetaclass):
         else:
             if (
                 queryset._prefetch_related_lookups
-                and not queryset.query.order_by
+                and not queryset.ordered
                 and not queryset.query.is_sliced
             ):
                 # Keep the pk order that prefetched exports have always used.
