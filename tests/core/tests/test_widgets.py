@@ -831,14 +831,28 @@ class ForeignKeyWidgetTest(TestCase):
             with self.subTest(value=value):
                 self.assertEqual(widget.clean(value), author)
 
+    def test_clean_numeric_zero_text_field(self):
+        author = Author.objects.create(name="0")
+        widget = widgets.ForeignKeyWidget(Author, field="name")
+        for value in numeric_lookup_values(0):
+            with self.subTest(value=value):
+                self.assertEqual(widget.clean(value), author)
+
     def test_clean_missing_zero(self):
         with self.assertRaises(Author.DoesNotExist):
             self.widget.clean(Decimal("0.0"))
 
     def test_clean_empty(self):
-        for value in (None, "", " \t ", False):
+        for value in (None, "", False):
             with self.subTest(value=value):
                 self.assertIsNone(self.widget.clean(value))
+
+    def test_clean_whitespace_not_blank(self):
+        with self.assertRaises(ValueError):
+            self.widget.clean(" ")
+        name_widget = widgets.ForeignKeyWidget(Author, field="name")
+        with self.assertRaises(Author.DoesNotExist):
+            name_widget.clean(" ")
 
     def test_clean_none(self):
         self.assertEqual(self.widget.clean(None), None)
@@ -1022,7 +1036,9 @@ class CachedForeignKeyWidgetTest(TestCase):
     def test_clean_numeric_zero(self):
         author = Author.objects.create(name="0")
         widget = widgets.CachedForeignKeyWidget(Author, field="name")
-        self.assertEqual(widget.clean(Decimal(author.name)), author)
+        for value in numeric_lookup_values(0):
+            with self.subTest(value=value):
+                self.assertEqual(widget.clean(value), author)
 
     def test_clean_empty(self):
         self.assertEqual(self.widget.clean(""), None)

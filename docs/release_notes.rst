@@ -94,9 +94,9 @@ Breaking changes
   including ``Decimal("0")`` and NumPy integer zero in datasets built in code.
   If no object matches, ``ForeignKeyWidget.clean()`` raises ``DoesNotExist``
   and ``ManyToManyWidget.clean()`` returns an empty queryset, clearing the
-  relation. Both widgets treat ``None``, ``False``, empty strings and
-  whitespace-only strings as blank. If your imports use zero to mean
-  "no relation", use ``None`` or an empty string instead.
+  relation. Both widgets treat ``None``, ``False`` and empty strings as
+  blank. If your imports use zero to mean "no relation", use ``None`` or
+  an empty string instead.
   See `PR 2238 <https://github.com/django-import-export/django-import-export/pull/2238>`_
   and `issue 2251 <https://github.com/django-import-export/django-import-export/issues/2251>`_.
 
