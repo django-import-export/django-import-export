@@ -688,11 +688,16 @@ class JSONWidget(Widget):
         :param **kwargs: Optional keyword arguments.
         :returns: The parsed Python object (dict, list, etc.) or None if value is empty.
         :raises JSONDecodeError: If the value cannot be parsed as JSON.
+        :raises ValueError: If an already-parsed value is not JSON serialisable.
         """
         val = super().clean(value)
         if val is None or val == "":
             return None
         if not isinstance(val, (str, bytes, bytearray)):
+            try:
+                json.dumps(val)
+            except (TypeError, ValueError) as e:
+                raise ValueError(f"Value is not JSON serialisable: {val!r}") from e
             return val
         try:
             return json.loads(val)

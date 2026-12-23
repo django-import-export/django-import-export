@@ -1532,6 +1532,14 @@ class JSONWidgetTest(TestCase):
         for value in [{"value": 23}, [1, 2], 0, False]:
             self.assertEqual(self.widget.clean(value), value)
 
+    def test_clean_rejects_non_serialisable_values(self):
+        # YAML imports can produce date values, which cannot be stored
+        # in a JSONField
+        with self.assertRaises(ValueError):
+            self.widget.clean(date(2024, 1, 1))
+        with self.assertRaises(ValueError):
+            self.widget.clean({"a": date(2024, 1, 1)})
+
     def test_render_falsy_except_none(self):
         for falsy in [0, "", False, [], {}]:
             rendered = self.widget.render(falsy)
