@@ -1527,6 +1527,19 @@ class JSONWidgetTest(TestCase):
     def test_clean_empty_string(self):
         self.assertIsNone(self.widget.clean(""))
 
+    def test_clean_already_parsed_values(self):
+        # JSON and YAML imports produce native values, not JSON strings
+        for value in [{"value": 23}, [1, 2], 0, False]:
+            self.assertEqual(self.widget.clean(value), value)
+
+    def test_clean_rejects_non_serialisable_values(self):
+        # YAML imports can produce date values, which cannot be stored
+        # in a JSONField
+        with self.assertRaises(ValueError):
+            self.widget.clean(date(2024, 1, 1))
+        with self.assertRaises(ValueError):
+            self.widget.clean({"a": date(2024, 1, 1)})
+
     def test_render_falsy_except_none(self):
         for falsy in [0, "", False, [], {}]:
             rendered = self.widget.render(falsy)
@@ -1552,6 +1565,12 @@ class SimpleArrayWidgetTest(TestCase):
     def test_clean_returns_empty_list_for_empty_arg(self):
         s = ""
         self.assertEqual([], self.widget.clean(s))
+
+    def test_clean_accepts_list_and_tuple(self):
+        # JSON and YAML imports produce native lists, not separated strings
+        self.assertEqual(["a", "b", "c"], self.widget.clean(["a", "b", "c"]))
+        self.assertEqual(["a", "b", "c"], self.widget.clean(("a", "b", "c")))
+        self.assertEqual([], self.widget.clean([]))
 
     def test_render(self):
         v = ["a", "b", "c"]
