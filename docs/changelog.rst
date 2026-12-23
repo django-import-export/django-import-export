@@ -30,6 +30,7 @@ Enhancements
 Fixes
 #####
 
+- Fixed the breadcrumbs on the import and export pages, and on custom templates which extend ``admin/import_export/base.html``, losing their styling on Django 6.1, which renders admin breadcrumbs as an ``<ol>`` (`2236 <https://github.com/django-import-export/django-import-export/issues/2236>`_)
 - Fixed export of a prefetched queryset ignoring the model's ``Meta.ordering`` and exporting in primary key order instead. Prefetched querysets are now exported in ``Meta.ordering`` order; add ``.order_by("pk")`` to keep the old order. See :doc:`release notes<release_notes>` (`2262 <https://github.com/django-import-export/django-import-export/pull/2262>`_)
 - Fixed :ref:`IMPORT_EXPORT_ESCAPE_FORMULAE_ON_EXPORT` not neutralising values starting with ``==``, ``+``, ``-``, ``@`` or whitespace. Formulae are now prefixed with a single quote instead of having a leading ``=`` removed, and non-string values are no longer converted to strings. See :doc:`release notes<release_notes>`
 - Fixed the ``import`` management command reporting success and exiting with status ``0`` when rows failed validation. It now lists the invalid rows and fields, rolls back the import if transactions are enabled (otherwise it warns that some rows may have been saved), and exits with status ``1`` (`2244 <https://github.com/django-import-export/django-import-export/issues/2244>`_)
