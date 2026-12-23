@@ -7,6 +7,7 @@ Resource
 
 .. autoclass:: import_export.resources.Resource
    :members:
+   :inherited-members:
 
 ModelResource
 -------------

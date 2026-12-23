@@ -6,14 +6,12 @@ from copy import deepcopy
 from html import escape
 from warnings import warn
 
-import tablib
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.core.management.color import no_style
 from django.db import connections, router
 from django.db.models import Model, fields
 from django.db.models.fields.related import ForeignKey
-from django.db.models.query import QuerySet
 from django.db.transaction import TransactionManagementError, set_rollback
 from django.utils.encoding import force_str
 from django.utils.translation import gettext_lazy as _
@@ -21,6 +19,7 @@ from django.utils.translation import gettext_lazy as _
 from . import exceptions, widgets
 from .declarative import DeclarativeMetaclass, ModelDeclarativeMetaclass
 from .diff import Diff
+from .export_mixin import ExportResourceMixin
 from .fields import Field
 from .results import Error, Result, RowResult
 from .utils import atomic_if_using_transaction, get_related_model
@@ -39,7 +38,7 @@ def has_natural_foreign_key(model):
     )
 
 
-class Resource(metaclass=DeclarativeMetaclass):
+class Resource(ExportResourceMixin, metaclass=DeclarativeMetaclass):
     """
     Resource defines how objects are mapped to their import and export
     representations and handle importing and exporting data.
@@ -1061,75 +1060,6 @@ class Resource(metaclass=DeclarativeMetaclass):
     def get_export_order(self):
         return self._get_ordered_field_names("export_order")
 
-    def before_export(self, queryset, **kwargs):
-        r"""
-        Override to add additional logic. Does nothing by default.
-
-        :param queryset: The queryset for export.
-
-        :param \**kwargs:
-            Metadata which may be associated with the export.
-        """
-        pass
-
-    def after_export(self, queryset, dataset, **kwargs):
-        r"""
-        Override to add additional logic. Does nothing by default.
-
-        :param queryset: The queryset for export.
-
-        :param dataset: A ``tablib.Dataset``.
-
-        :param \**kwargs:
-            Metadata which may be associated with the export.
-        """
-        pass
-
-    def filter_export(self, queryset, **kwargs):
-        r"""
-        Override to filter an export queryset.
-
-        :param queryset: The queryset for export.
-
-        :param \**kwargs:
-            Metadata which may be associated with the export.
-
-        :returns: The filtered queryset.
-        """
-        return queryset
-
-    def export_field(self, field, instance, **kwargs):
-        field_name = self.get_field_name(field)
-        dehydrate_method = field.get_dehydrate_method(field_name)
-
-        if callable(dehydrate_method):
-            method = dehydrate_method
-        else:
-            method = getattr(self, dehydrate_method, None)
-
-        if method is not None:
-            return method(instance)
-        return field.export(instance, **kwargs)
-
-    def get_export_fields(self, selected_fields=None):
-        fields_ = selected_fields if selected_fields else self.fields
-        export_fields = []
-        export_order = self.get_export_order()
-        for field_name in export_order:
-            if field_name in fields_:
-                field = self._select_field(field_name)
-                if field is not None:
-                    export_fields.append(field)
-        return export_fields
-
-    def export_resource(self, instance, selected_fields=None, **kwargs):
-        export_fields = self.get_export_fields(selected_fields)
-        return [self.export_field(field, instance, **kwargs) for field in export_fields]
-
-    def get_export_headers(self, selected_fields=None):
-        export_fields = self.get_export_fields(selected_fields)
-        return [force_str(field.column_name) for field in export_fields if field]
-
     def get_user_visible_fields(self):
         """
         Get fields visible to users in admin interface.
@@ -1157,53 +1087,6 @@ class Resource(metaclass=DeclarativeMetaclass):
     def get_user_visible_export_fields(self):
         """Get fields visible to users in export interface"""
         return self.get_export_fields()
-
-    def iter_queryset(self, queryset):
-        if not isinstance(queryset, QuerySet):
-            yield from queryset
-        elif (
-            queryset._prefetch_related_lookups
-            and queryset._result_cache is not None
-            and queryset.query.order_by
-        ):
-            # An evaluated, ordered prefetched queryset is exported from its
-            # cache, as the Paginator this path used before did.
-            yield from queryset
-        else:
-            if (
-                queryset._prefetch_related_lookups
-                and not queryset.query.order_by
-                and not queryset.query.is_sliced
-            ):
-                # Keep the pk order that prefetched exports have always used.
-                queryset = queryset.order_by("pk")
-            # iterator() runs prefetch_related lookups once per chunk.
-            yield from queryset.iterator(chunk_size=self.get_chunk_size())
-
-    def export(self, queryset=None, **kwargs):
-        """
-        Exports a resource.
-
-        :param queryset: The queryset for export (optional).
-
-        :returns: A ``tablib.Dataset``.
-        """
-        self.before_export(queryset, **kwargs)
-
-        if queryset is None:
-            queryset = self.get_queryset()
-        queryset = self.filter_export(queryset, **kwargs)
-        export_fields = kwargs.get("export_fields", None)
-        headers = self.get_export_headers(selected_fields=export_fields)
-        dataset = tablib.Dataset(headers=headers)
-
-        for obj in self.iter_queryset(queryset):
-            r = self.export_resource(obj, selected_fields=export_fields, **kwargs)
-            dataset.append(r)
-
-        self.after_export(queryset, dataset, **kwargs)
-
-        return dataset
 
     def _select_field(self, target_field_name):
         # select field from fields based on either declared name or column name

@@ -61,6 +61,7 @@ Development
 - Add support for Python 3.15, remove support for Python 3.10 (`2194 <https://github.com/django-import-export/django-import-export/pull/2194>`_)
 - Fixed the test suite silently disabling its warnings-as-errors flags: a module level ``warnings.simplefilter()`` in the field declaration tests applied to the whole run, so deprecation warnings from Django never failed the build. (`2213 <https://github.com/django-import-export/django-import-export/pull/2213>`_)
 - Moved ``Diff`` from ``import_export.resources`` to its own module, ``import_export.diff`` (`2200 <https://github.com/django-import-export/django-import-export/issues/2200>`_)
+- Moved the export methods into a mixin, ``ExportResourceMixin``, inherited by ``Resource``. Only tested on SQLite (`2200 <https://github.com/django-import-export/django-import-export/issues/2200>`_)
 
 Documentation
 #############
