@@ -15,6 +15,12 @@ Breaking changes
   exported in ``Meta.ordering`` order, the same as a queryset without ``prefetch_related()``. If you rely on
   the old order, add ``.order_by("pk")`` to the queryset before exporting.
 
+  If ``Meta.ordering`` refers to a multi-valued relation (a many-to-many field or a reverse foreign key, for
+  example ``ordering = ["categories__name"]``), the ordering joins the related table, so an instance is now
+  exported once for each related object, where it was previously exported once. A queryset without
+  ``prefetch_related()`` already behaves this way. To export each instance once, add ``.order_by("pk")`` or
+  another ordering which does not use the relation.
+
   See `PR 2262 <https://github.com/django-import-export/django-import-export/pull/2262>`_.
 
 * **Admin change list template handling.**  This only affects you if you combine the admin mixins with another
