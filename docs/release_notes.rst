@@ -8,6 +8,21 @@ v5.0
 Breaking changes
 ^^^^^^^^^^^^^^^^
 
+* **Export order of prefetched querysets.** This only affects you if you export a queryset which uses
+  ``prefetch_related()`` on a model which defines ``Meta.ordering``.
+
+  Such querysets were previously exported in primary key order, ignoring ``Meta.ordering``. They are now
+  exported in ``Meta.ordering`` order, the same as a queryset without ``prefetch_related()``. If you rely on
+  the old order, add ``.order_by("pk")`` to the queryset before exporting.
+
+  If ``Meta.ordering`` refers to a multi-valued relation (a many-to-many field or a reverse foreign key, for
+  example ``ordering = ["categories__name"]``), the ordering joins the related table, so an instance is now
+  exported once for each related object, where it was previously exported once. A queryset without
+  ``prefetch_related()`` already behaves this way. To export each instance once, add ``.order_by("pk")`` or
+  another ordering which does not use the relation.
+
+  See `PR 2262 <https://github.com/django-import-export/django-import-export/pull/2262>`_.
+
 * **Admin change list template handling.**  This only affects you if you combine the admin mixins with another
   library's admin mixin which also sets ``change_list_template`` (such as django-admin-sortable2), or if you have
   applied a workaround for that situation, or if your project provides a per-app or per-model change list template
@@ -320,7 +335,8 @@ Breaking changes
 * **Exports of querysets which use** ``prefetch_related()`` now read the rows with ``QuerySet.iterator(chunk_size=...)``
   instead of a ``Paginator``, so the export no longer runs a ``COUNT`` query and one ``LIMIT``/``OFFSET`` query per
   chunk.  Prefetched relations are still loaded once per :attr:`~import_export.options.ResourceOptions.chunk_size`
-  rows, and a prefetched queryset without ordering is still exported in primary key order.  Sliced querysets with
+  rows, and a prefetched queryset with no ordering, on a model with no ``Meta.ordering``, is still exported in
+  primary key order.  Sliced querysets with
   ``prefetch_related()``, which used to raise ``TypeError``, can now be exported.
 
   On PostgreSQL, ``iterator()`` uses a server-side cursor.  If your connection goes through PgBouncer in transaction
