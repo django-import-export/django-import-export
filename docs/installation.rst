@@ -229,8 +229,15 @@ This flag can be enabled for the model admin using the
 ``IMPORT_EXPORT_ESCAPE_FORMULAE_ON_EXPORT``
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-If set to ``True``, strings will be sanitized by removing any leading '=' character.  This is to prevent execution of
-Excel formulae.  By default this is ``False``.
+If set to ``True``, any exported string which a spreadsheet application could evaluate as a formula is prefixed with
+a single quote (``'``), so that it is treated as text.  This applies to strings whose first non-whitespace character
+is ``=``, ``+``, ``-`` or ``@`` (or the full-width form of one of these).  For example, ``=SUM(1+1)`` is exported as
+``'=SUM(1+1)``.  Signed numbers such as ``-5`` or ``+1.5`` are not modified, and neither are values which are not
+strings, such as numbers and dates.  By default this is ``False``.
+
+The single quote is part of the exported data, so it is present if the file is imported again.
+
+This setting applies to all export formats.  Column headers are not modified.
 
 .. _import_export_escape_illegal_chars_on_export:
 

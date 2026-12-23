@@ -8,6 +8,21 @@ v5.0
 Breaking changes
 ^^^^^^^^^^^^^^^^
 
+* **Export order of prefetched querysets.** This only affects you if you export a queryset which uses
+  ``prefetch_related()`` on a model which defines ``Meta.ordering``.
+
+  Such querysets were previously exported in primary key order, ignoring ``Meta.ordering``. They are now
+  exported in ``Meta.ordering`` order, the same as a queryset without ``prefetch_related()``. If you rely on
+  the old order, add ``.order_by("pk")`` to the queryset before exporting.
+
+  If ``Meta.ordering`` refers to a multi-valued relation (a many-to-many field or a reverse foreign key, for
+  example ``ordering = ["categories__name"]``), the ordering joins the related table, so an instance is now
+  exported once for each related object, where it was previously exported once. A queryset without
+  ``prefetch_related()`` already behaves this way. To export each instance once, add ``.order_by("pk")`` or
+  another ordering which does not use the relation.
+
+  See `PR 2262 <https://github.com/django-import-export/django-import-export/pull/2262>`_.
+
 * **Admin change list template handling.**  This only affects you if you combine the admin mixins with another
   library's admin mixin which also sets ``change_list_template`` (such as django-admin-sortable2), or if you have
   applied a workaround for that situation, or if your project provides a per-app or per-model change list template
@@ -66,6 +81,53 @@ Breaking changes
 
   See `issue 2006 <https://github.com/django-import-export/django-import-export/issues/2006>`_ and
   `PR 2197 <https://github.com/django-import-export/django-import-export/pull/2197>`_.
+
+* :class:`~import_export.widgets.DurationWidget` now raises ``ValueError`` for any imported value which is
+  neither empty nor a parseable duration.  Previously, unparseable strings were silently imported as ``None``,
+  and the number ``0`` was treated as empty while other numbers raised.  Numeric input is now interpreted as
+  seconds, mirroring how a numeric string parses.  If any of your imports relied on the previous (silent)
+  behaviour, review them.
+  See `issue 2227 <https://github.com/django-import-export/django-import-export/issues/2227>`_.
+
+* :class:`~import_export.widgets.ManyToManyWidget` no longer treats a numeric ``0`` (for example, from an xlsx
+  cell) as an empty value. Previously ``clean()`` returned an empty queryset, which cleared the relation; the value
+  is now looked up like any other, so a related object whose lookup field matches ``0`` is assigned. If no related
+  object matches, the relation is still cleared. ``None``, empty strings and ``False`` continue to be treated as
+  empty. If any of your imports use ``0`` to mean "no related objects", review them.
+  See `PR 2238 <https://github.com/django-import-export/django-import-export/pull/2238>`_.
+
+* The ``import`` management command now reports every row which fails validation, exits with status ``1``, and rolls
+  back the whole import. Previously the valid rows were saved, the invalid rows were not reported, and the command
+  exited with status ``0``. If you rely on the valid rows being saved, fix or remove the invalid rows and run the
+  import again. If transactions are disabled (``IMPORT_EXPORT_USE_TRANSACTIONS = False`` or
+  ``Meta.use_transactions = False``), nothing is rolled back and some rows may stay saved. The command then warns that
+  rows may have been saved, without saying how many. Check which rows were saved before running the import again, so
+  that they are not imported twice.
+  See `issue 2244 <https://github.com/django-import-export/django-import-export/issues/2244>`_.
+
+* :class:`~import_export.widgets.ForeignKeyWidget` and :class:`~import_export.widgets.CachedForeignKeyWidget` no
+  longer treat a numeric ``0`` (for example, from an xlsx cell) as an empty value. Previously ``clean()`` returned
+  ``None``; the value is now looked up like any other, and ``ObjectDoesNotExist`` is raised if no related object
+  matches. ``None``, empty strings and ``False`` continue to be treated as empty, as does ``0`` when
+  ``use_natural_foreign_keys`` is set.
+
+  If any of your imports use ``0`` to mean "no related object", replace it with an empty value in
+  :meth:`~import_export.resources.Resource.before_import_row`, or override ``clean()`` in a widget subclass, for
+  example::
+
+    class ZeroIsEmptyForeignKeyWidget(ForeignKeyWidget):
+        def clean(self, value, row=None, **kwargs):
+            if value == 0:
+                return None
+            return super().clean(value, row, **kwargs)
+
+  In addition, a float with no fractional part (xls files store every number as a float) is now looked up as an
+  integer first: for ``1.0``, ``1`` is tried first, and ``1.0`` second if no related object matches ``1``.
+
+  If the foreign key column is one of the resource's ``import_id_fields``, a ``0`` with no matching related object
+  now fails like any other unmatched value: with the default instance loader the row is reported as an error, and
+  with ``CachedInstanceLoader`` the import stops with ``DoesNotExist``. Previously the row was imported as new.
+  See `issue 2242 <https://github.com/django-import-export/django-import-export/issues/2242>`_.
 
 * This release fixes an issue with form field name clashes (see `2108
   <https://github.com/django-import-export/django-import-export/pull/2108>`_).
@@ -266,6 +328,46 @@ Breaking changes
   See `issue 2189 <https://github.com/django-import-export/django-import-export/issues/2189>`_ and
   `PR 2190 <https://github.com/django-import-export/django-import-export/pull/2190>`_.
 
+* **Exports of querysets which use** ``prefetch_related()`` now read the rows with ``QuerySet.iterator(chunk_size=...)``
+  instead of a ``Paginator``, so the export no longer runs a ``COUNT`` query and one ``LIMIT``/``OFFSET`` query per
+  chunk.  Prefetched relations are still loaded once per :attr:`~import_export.options.ResourceOptions.chunk_size`
+  rows, and a prefetched queryset with no ordering, on a model with no ``Meta.ordering``, is still exported in
+  primary key order.  Sliced querysets with
+  ``prefetch_related()``, which used to raise ``TypeError``, can now be exported.
+
+  On PostgreSQL, ``iterator()`` uses a server-side cursor.  If your connection goes through PgBouncer in transaction
+  pooling mode, set ``DISABLE_SERVER_SIDE_CURSORS`` to ``True`` for that database, as
+  `Django recommends <https://docs.djangoproject.com/en/stable/ref/databases/#transaction-pooling-server-side-cursors>`_.
+  Exports of querysets without ``prefetch_related()`` already used ``iterator()``.
+
+  The rows are now read through a single query which stays open for the whole export, where each ``Paginator`` page
+  was fetched completely before its rows were exported.  If your resource writes to the exported table during the
+  export (for example in a ``dehydrate_<field>`` method or an ``export_resource()`` override), rows can be skipped
+  or exported twice on SQLite: see
+  `Isolation when using QuerySet.iterator() <https://docs.djangoproject.com/en/stable/ref/databases/#isolation-when-using-queryset-iterator>`_.
+
+  See `PR 2255 <https://github.com/django-import-export/django-import-export/pull/2255>`_.
+
+* **Formula escaping on export.**  This only affects you if you have set
+  :ref:`IMPORT_EXPORT_ESCAPE_FORMULAE_ON_EXPORT` to ``True``.
+
+  Previously, a single leading ``=`` was removed from each exported value, which left values such as ``==2+2``,
+  ``+2+2``, ``-2+2``, ``@SUM(1+1)`` and formulae preceded by whitespace able to be evaluated by a spreadsheet
+  application.
+
+  Exported values are now handled as follows:
+
+  * A string whose first non-whitespace character is ``=``, ``+``, ``-`` or ``@`` (or the full-width form of one of
+    these) is prefixed with a single quote, and nothing is removed.  ``=SUM(1+1)`` is now exported as ``'=SUM(1+1)``
+    where it was previously exported as ``SUM(1+1)``.  Values such as ``+44 20 7946 0000`` and ``@username`` are
+    also prefixed.
+  * Signed numbers held as strings, such as ``-5`` or ``+1.5``, are not modified.
+  * Values which are not strings (numbers, dates, ``None``) are no longer converted to strings.  In XLSX, XLS and ODS
+    exports they are written as native cell types, and ``None`` is written as an empty cell instead of the text
+    ``None``.
+
+  If you process exported files, or import them again, allow for the leading single quote.
+
 Removed deprecations
 """"""""""""""""""""
 
@@ -311,6 +413,11 @@ Deprecations
   Use :meth:`~import_export.resources.Resource.get_user_visible_import_fields` for import contexts and
   :meth:`~import_export.resources.Resource.get_user_visible_export_fields` for export contexts instead.
   This change ensures that import and export operations show their respective field sets correctly in admin forms.
+
+* ``Diff`` has moved to ``import_export.diff``.  ``from import_export.resources import Diff`` still works, but is
+  deprecated and will be removed in a future release.  If you subclass ``Diff`` (for example to return it from
+  :meth:`~import_export.resources.Resource.get_diff_class`), import it from ``import_export.diff`` instead.
+  See `issue 2200 <https://github.com/django-import-export/django-import-export/issues/2200>`_.
 
 v4.4.7
 ------

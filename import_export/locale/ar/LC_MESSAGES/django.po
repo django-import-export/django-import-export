@@ -8,11 +8,11 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-19 17:42+0000\n"
+"POT-Creation-Date: 2026-12-21 04:15+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
-"Language: \n"
+"Language: ar\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -22,12 +22,20 @@ msgstr ""
 #: admin.py templates/admin/import_export/change_list_import_item.html
 #: templates/admin/import_export/import.html
 msgid "Import"
-msgstr "إستيراد"
+msgstr "استيراد"
 
 #: admin.py
 #, python-brace-format
 msgid "Import finished: {} new, {} updated, {} deleted and {} skipped {}."
+msgstr "اكتمل الاستيراد: {} جديد، و{} محدَّث، و{} محذوف، و{} متخطّى ({})."
+
+#: admin.py
+msgid ""
+"The uploaded import file could not be verified, or the import has expired. "
+"Please upload the file again."
 msgstr ""
+"تعذّر التحقق من ملف الاستيراد المرفوع، أو انتهت صلاحية الاستيراد. يرجى رفع "
+"الملف مرة أخرى."
 
 #: admin.py
 #, python-format
@@ -35,17 +43,20 @@ msgid ""
 "%(exc_name)s encountered while trying to read file. Ensure you have chosen "
 "the correct format for the file."
 msgstr ""
+"حدث الخطأ %(exc_name)s أثناء محاولة قراءة الملف. تأكد من اختيار التنسيق "
+"الصحيح للملف."
 
 #: admin.py
 msgid ""
 "No valid data to import. Ensure your file has the correct headers or data "
 "for import."
 msgstr ""
+"لا توجد بيانات صالحة للاستيراد. تأكد من أن ملفك يحتوي على الترويسة أو "
+"البيانات الصحيحة للاستيراد."
 
 #: admin.py
-#, python-format
-msgid "%s through import_export"
-msgstr ""
+msgid "The import preview has expired. Please upload the file again."
+msgstr "انتهت صلاحية معاينة الاستيراد. يرجى رفع الملف مرة أخرى."
 
 #: admin.py templates/admin/import_export/change_form.html
 #: templates/admin/import_export/change_list_export_item.html
@@ -60,11 +71,11 @@ msgstr "تصدير %(verbose_name_plural)s المحددة"
 
 #: formats/base_formats.py
 msgid "export failed due to IllegalCharacterError"
-msgstr ""
+msgstr "فشل التصدير بسبب IllegalCharacterError"
 
 #: forms.py
 msgid "Resource"
-msgstr ""
+msgstr "مورد"
 
 #: forms.py
 msgid "Format"
@@ -72,16 +83,16 @@ msgstr "تنسيق"
 
 #: forms.py
 msgid "File to import"
-msgstr "ملف للإستيراد"
+msgstr "ملف للاستيراد"
 
 #: forms.py
 msgid "Form is not validated, call `is_valid` first"
-msgstr ""
+msgstr "لم يتم التحقق من النموذج، استدعِ `is_valid` أولًا"
 
 #: forms.py
 #, python-format
 msgid "Select at least 1 field for \"%(resource_name)s\" to export"
-msgstr ""
+msgstr "اختر حقلًا واحدًا على الأقل من \"%(resource_name)s\" لتصديره"
 
 #: resources.py
 #, python-format
@@ -89,6 +100,8 @@ msgid ""
 "The primary key of an existing instance cannot be changed by an import "
 "(existing: '%(existing)s', imported: '%(imported)s')"
 msgstr ""
+"لا يمكن للاستيراد تغيير المفتاح الأساسي لسجل موجود (الحالي: '%(existing)s'، "
+"المستورد: '%(imported)s')"
 
 #: resources.py
 #, python-format
@@ -96,6 +109,8 @@ msgid ""
 "The following fields are declared in 'import_id_fields' but are not present "
 "in the resource fields: %s"
 msgstr ""
+"الحقول التالية معرّفة في 'import_id_fields' لكنها غير موجودة في حقول المورد: "
+"%s"
 
 #: resources.py
 #, python-format
@@ -103,11 +118,8 @@ msgid ""
 "The following fields are declared in 'import_id_fields' but are not present "
 "in the file headers: %s"
 msgstr ""
-
-#: results.py
-#, python-format
-msgid "call to force_str() on instance failed: %s"
-msgstr ""
+"الحقول التالية معرّفة في 'import_id_fields' لكنها غير موجودة في ترويسة الملف: "
+"%s"
 
 #: templates/admin/import_export/base.html
 msgid "Home"
@@ -117,23 +129,21 @@ msgstr "الرئيسية"
 #, python-format
 msgid "Export %(len)s selected item."
 msgid_plural "Export %(len)s selected items."
-msgstr[0] ""
-msgstr[1] ""
-msgstr[2] ""
-msgstr[3] ""
-msgstr[4] ""
-msgstr[5] ""
+msgstr[0] "تصدير %(len)s عنصر محدد."
+msgstr[1] "تصدير عنصر واحد محدد."
+msgstr[2] "تصدير عنصرين محددين."
+msgstr[3] "تصدير %(len)s عناصر محددة."
+msgstr[4] "تصدير %(len)s عنصرًا محددًا."
+msgstr[5] "تصدير %(len)s عنصر محدد."
 
 #: templates/admin/import_export/export.html
 #: templates/admin/import_export/resource_fields_list.html
-#, fuzzy
-#| msgid "This importer will import the following fields: "
 msgid "This exporter will export the following fields: "
-msgstr "هذا المستورد سوف يستورد الحقول التالية : "
+msgstr "هذا المصدِّر سوف يصدِّر الحقول التالية: "
 
 #: templates/admin/import_export/export.html
 msgid "Select all"
-msgstr ""
+msgstr "تحديد الكل"
 
 #: templates/admin/import_export/export.html
 #: templates/admin/import_export/import.html
@@ -145,12 +155,12 @@ msgid ""
 "Below is a preview of data to be imported. If you are satisfied with the "
 "results, click 'Confirm import'"
 msgstr ""
-"فيما يلي إستعراض للبيانات التي سيتم إستيرادها. إذا كنت راضيا عن النتائج, "
-"انقر على 'تأكيد الإستيراد'"
+"فيما يلي استعراض للبيانات التي سيتم استيرادها. إذا كنت راضيًا عن النتائج، "
+"انقر على 'تأكيد الاستيراد'"
 
 #: templates/admin/import_export/import.html
 msgid "Confirm import"
-msgstr "تأكيد الإستيراد"
+msgstr "تأكيد الاستيراد"
 
 #: templates/admin/import_export/import.html
 msgid "Errors"
@@ -158,25 +168,27 @@ msgstr "أخطاء"
 
 #: templates/admin/import_export/import.html
 msgid "Line number"
-msgstr "رقم الصطر"
+msgstr "رقم السطر"
 
 #: templates/admin/import_export/import.html
 msgid "Some rows failed to validate"
-msgstr ""
+msgstr "فشل التحقق من صحة بعض الصفوف"
 
 #: templates/admin/import_export/import.html
 msgid ""
 "Please correct these errors in your data where possible, then reupload it "
 "using the form above."
 msgstr ""
+"يرجى تصحيح هذه الأخطاء في بياناتك قدر الإمكان، ثم أعد رفعها باستخدام النموذج "
+"أعلاه."
 
 #: templates/admin/import_export/import.html
 msgid "Row"
-msgstr ""
+msgstr "الصف"
 
 #: templates/admin/import_export/import.html
 msgid "Non field specific"
-msgstr ""
+msgstr "لا يخص حقلًا محددًا"
 
 #: templates/admin/import_export/import.html
 msgid "Preview"
@@ -188,7 +200,7 @@ msgstr "جديد"
 
 #: templates/admin/import_export/import.html
 msgid "Skipped"
-msgstr "تجاهل"
+msgstr "تم تخطيه"
 
 #: templates/admin/import_export/import.html
 msgid "Delete"
@@ -198,17 +210,36 @@ msgstr "حذف"
 msgid "Update"
 msgstr "تحديث"
 
+#: templates/admin/import_export/preview_pagination.html
+msgid "Previous"
+msgstr "السابق"
+
+#: templates/admin/import_export/preview_pagination.html
+#, python-format
+msgid "Page %(current)s of %(total)s (%(total_rows)s rows with errors)"
+msgstr ""
+"الصفحة %(current)s من %(total)s (عدد الصفوف التي فيها أخطاء: %(total_rows)s)"
+
+#: templates/admin/import_export/preview_pagination.html
+#, python-format
+msgid "Page %(current)s of %(total)s (%(total_rows)s rows)"
+msgstr "الصفحة %(current)s من %(total)s (عدد الصفوف: %(total_rows)s)"
+
+#: templates/admin/import_export/preview_pagination.html
+msgid "Next"
+msgstr "التالي"
+
 #: templates/admin/import_export/resource_fields_list.html
 msgid "This importer will import the following fields: "
-msgstr "هذا المستورد سوف يستورد الحقول التالية : "
+msgstr "هذا المستورد سوف يستورد الحقول التالية: "
 
 #: widgets.py
 msgid "Value could not be parsed."
-msgstr ""
+msgstr "تعذّر تحليل القيمة."
 
 #: widgets.py
 msgid "use_natural_foreign_keys and key_is_id cannot both be True"
-msgstr ""
+msgstr "لا يمكن تعيين use_natural_foreign_keys و key_is_id إلى True معًا"
 
 #~ msgid "You must select an export format."
 #~ msgstr "يجب تحديد تنسيق التصدير."

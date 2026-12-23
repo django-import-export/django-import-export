@@ -1,6 +1,8 @@
+import datetime
 import os
 import tempfile
 import unittest
+from decimal import Decimal
 from io import BytesIO
 from unittest import mock
 
@@ -79,6 +81,121 @@ class TablibFormatTest(TestCase):
     def test_get_format_for_undefined_TABLIB_MODULE_raises_AttributeError(self):
         with self.assertRaises(AttributeError):
             self.format.get_format()
+
+
+@override_settings(IMPORT_EXPORT_ESCAPE_FORMULAE_ON_EXPORT=True)
+class EscapeFormulaeTest(TestCase):
+    # GHSA-3xfc-h2wf-gp5p
+
+    def _dataset(self, *values):
+        dataset = tablib.Dataset(headers=["value"])
+        for value in values:
+            dataset.append([value])
+        return dataset
+
+    def _export(self, *values):
+        dataset = self._dataset(*values)
+        base_formats.CSV().export_data(dataset)
+        return dataset["value"]
+
+    def test_formula_prefixes_are_escaped(self):
+        values = [
+            "=2+2",
+            "==2+2",
+            "+2+2",
+            "-2+2",
+            "@SUM(1+1)",
+            "=cmd|' /C calc'!A0",
+            "\uff1d2+2",
+            "\uff0b2+2",
+            "\uff0d2+2",
+            "\uff20SUM(1+1)",
+        ]
+        self.assertEqual(["'" + v for v in values], self._export(*values))
+
+    def test_whitespace_prefixed_formulae_are_escaped(self):
+        values = ["\t=2+2", " =2+2", "\r=2+2", "\n=2+2", " \t +2+2", "\xa0-2+2"]
+        self.assertEqual(["'" + v for v in values], self._export(*values))
+
+    def test_strings_which_are_not_formulae_are_unchanged(self):
+        values = ["hello", "", "  ", "a=b", "1+1", "user@example.com", "'=2+2"]
+        self.assertEqual(values, self._export(*values))
+
+    def test_signed_numeric_strings_are_unchanged(self):
+        values = [
+            "-5",
+            "+5",
+            "-1.5",
+            "-1,234.56",
+            "-1.234,56",
+            "-1\xa0234,56",
+            "-1e3",
+            "+1.5E-10",
+            " -5 ",
+        ]
+        self.assertEqual(values, self._export(*values))
+
+    def test_signed_strings_which_are_not_numbers_are_escaped(self):
+        values = ["-", "+", "-5+A1", "-1e3+A1", "+44 20 7946 0000 x1", "-A1", "-.,"]
+        self.assertEqual(["'" + v for v in values], self._export(*values))
+
+    def test_non_string_values_are_unchanged(self):
+        values = [
+            None,
+            True,
+            5,
+            -5,
+            -1.5,
+            Decimal("-1.5"),
+            datetime.date(2026, 1, 2),
+            datetime.datetime(2026, 1, 2, 3, 4, 5),
+            datetime.time(3, 4, 5),
+            datetime.timedelta(days=-1),
+        ]
+        exported = self._export(*values)
+        self.assertEqual(values, exported)
+        self.assertEqual([type(v) for v in values], [type(v) for v in exported])
+
+    def test_object_is_escaped_using_its_string_value(self):
+        class Obj:
+            def __init__(self, s):
+                self.s = s
+
+            def __str__(self):
+                return self.s
+
+        self.assertEqual(["'=2+2", "safe"], self._export(Obj("=2+2"), Obj("safe")))
+
+    def test_row_order_and_headers_are_retained(self):
+        dataset = tablib.Dataset(headers=["id", "name"])
+        dataset.append([1, "=a"])
+        dataset.append([2, "b"])
+        dataset.append([3, "+c"])
+        base_formats.CSV().export_data(dataset)
+        self.assertEqual(["id", "name"], dataset.headers)
+        self.assertEqual([(1, "'=a"), (2, "b"), (3, "'+c")], dataset[:])
+
+    def test_csv(self):
+        data = base_formats.CSV().export_data(self._dataset("==2+2", "-2+2", "-5"))
+        self.assertEqual("value\r\n'==2+2\r\n'-2+2\r\n-5\r\n", data)
+
+    def test_tsv(self):
+        data = base_formats.TSV().export_data(self._dataset("\t=2+2", "@SUM(1+1)"))
+        self.assertEqual("value\r\n\"'\t=2+2\"\r\n'@SUM(1+1)\r\n", data)
+
+    def test_xlsx_has_no_formula_cells(self):
+        data = base_formats.XLSX().export_data(
+            self._dataset("=2+2", "==2+2", None, "+2+2", -5)
+        )
+        cells = [c for (c,) in openpyxl.load_workbook(BytesIO(data)).active][1:]
+        self.assertEqual(
+            ["'=2+2", "'==2+2", None, "'+2+2", -5], [c.value for c in cells]
+        )
+        self.assertNotIn("f", [c.data_type for c in cells])
+
+    @override_settings(IMPORT_EXPORT_ESCAPE_FORMULAE_ON_EXPORT=False)
+    def test_not_escaped_when_setting_disabled(self):
+        self.assertEqual(["=2+2", "+2+2"], self._export("=2+2", "+2+2"))
 
 
 class XLSTest(TestCase):
