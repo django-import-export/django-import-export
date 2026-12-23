@@ -1,9 +1,11 @@
+import os
+
 from django.apps import apps
 from django.core.management.base import CommandError
 from django.http.response import mimetypes
 from django.utils.module_loading import import_string
 
-from import_export.formats.base_formats import get_default_formats
+from import_export.formats.base_formats import CSV, get_default_formats
 from import_export.resources import modelresource_factory
 
 
@@ -60,6 +62,10 @@ def get_format_class(format_name, file_name, encoding=None):
     else:
         # Determine MIME type from file name
         mimetype, file_encoding = mimetypes.guess_type(file_name)
+        # The system can override the type of ".csv", for example Excel registers
+        # it as "application/vnd.ms-excel" on Windows
+        if os.path.splitext(file_name)[1].lower() == ".csv":
+            mimetype = CSV.CONTENT_TYPE
 
         if not mimetype:
             raise CommandError(

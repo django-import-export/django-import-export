@@ -1,3 +1,6 @@
+from pathlib import Path
+from unittest.mock import patch
+
 from core.admin import BookResource
 from core.models import Book
 from django.core.management import CommandError
@@ -52,6 +55,21 @@ class GetFormatClassTest(TestCase):
     def test_load_by_file_name_with_known_mime_type(self):
         format_class = get_format_class(None, "test.csv")
         self.assertIsInstance(format_class, base_formats.CSV)
+
+    @patch(
+        "import_export.command_utils.mimetypes.guess_type",
+        return_value=("application/vnd.ms-excel", None),
+    )
+    def test_load_by_csv_file_name_registered_as_excel(self, mock_guess_type):
+        # Excel registers ".csv" as "application/vnd.ms-excel" on Windows
+        for file_name in ("test.csv", "TEST.CSV", Path("test.csv")):
+            with self.subTest(file_name=file_name):
+                format_class = get_format_class(None, file_name)
+                self.assertIsInstance(format_class, base_formats.CSV)
+
+    def test_load_by_xls_file_name(self):
+        format_class = get_format_class(None, "test.xls")
+        self.assertIsInstance(format_class, base_formats.XLS)
 
     def test_load_by_file_name_with_unknown_mime_type(self):
         with self.assertRaises(CommandError) as context:
