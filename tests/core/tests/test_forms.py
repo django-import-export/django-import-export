@@ -1,9 +1,13 @@
+from unittest.mock import patch
+
 import django.forms
 from core.models import Author, Category
 from core.tests.admin_integration.mixins import AdminTestMixin
 from django.core.exceptions import ImproperlyConfigured, ValidationError
+from django.db import DataError, connection, models
 from django.db.models.functions import Upper
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase, override_settings
+from django.test.utils import isolate_apps
 
 from import_export import constants, forms, resources
 from import_export.formats.base_formats import CSV
@@ -193,6 +197,65 @@ class FormTest(TestCase):
         with self.assertRaises(ValidationError) as cm:
             field.clean([None])
         self.assertEqual("invalid_choice", cm.exception.code)
+
+    def test_export_items_field_data_error_returns_invalid_choice(self):
+        field = forms.ExportItemsField(queryset=Category.objects.all())
+        with patch.object(
+            django.forms.ModelMultipleChoiceField,
+            "clean",
+            side_effect=DataError("value out of range"),
+        ):
+            with self.assertRaises(ValidationError) as cm:
+                field.clean(["1e999999"])
+        self.assertEqual("invalid_choice", cm.exception.code)
+
+
+class ExportItemsFieldSpecialPKTest(TransactionTestCase):
+    @override_settings(USE_TZ=False)
+    @isolate_apps("core")
+    def test_export_items_field_datetime_pk_aware_value_when_use_tz_false(self):
+        class DateTimePKModel(models.Model):
+            id = models.DateTimeField(primary_key=True)
+
+            class Meta:
+                app_label = "core"
+
+        with connection.schema_editor() as editor:
+            editor.create_model(DateTimePKModel)
+        try:
+            field = forms.ExportItemsField(queryset=DateTimePKModel.objects.all())
+            with self.assertRaises(ValidationError) as cm:
+                field.clean(["2025-01-01T00:00:00+00:00"])
+            self.assertEqual("invalid_choice", cm.exception.code)
+        finally:
+            with connection.schema_editor() as editor:
+                editor.delete_model(DateTimePKModel)
+
+    @isolate_apps("core")
+    def test_export_items_field_duration_pk_valid_and_invalid(self):
+        import datetime
+
+        class DurationPKModel(models.Model):
+            id = models.DurationField(primary_key=True)
+
+            class Meta:
+                app_label = "core"
+
+        with connection.schema_editor() as editor:
+            editor.create_model(DurationPKModel)
+        try:
+            obj = DurationPKModel.objects.create(id=datetime.timedelta(seconds=5))
+            field = forms.ExportItemsField(queryset=DurationPKModel.objects.all())
+            self.assertEqual([obj], list(field.clean([str(obj.pk)])))
+            with self.assertRaises(ValidationError) as cm:
+                field.clean(["not-a-duration"])
+            self.assertEqual("invalid_choice", cm.exception.code)
+            with self.assertRaises(ValidationError) as cm:
+                field.clean(["999999999 days, 0:00:00"])
+            self.assertEqual("invalid_choice", cm.exception.code)
+        finally:
+            with connection.schema_editor() as editor:
+                editor.delete_model(DurationPKModel)
 
 
 class ImportFormMediaTest(TestCase):

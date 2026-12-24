@@ -12,7 +12,7 @@ from django.core.exceptions import (
     ImproperlyConfigured,
     PermissionDenied,
 )
-from django.db import NotSupportedError
+from django.db import DataError, NotSupportedError
 from django.db.models import Exists, OuterRef, QuerySet
 from django.db.models.query import ModelIterable
 from django.forms import MultipleHiddenInput
@@ -1395,9 +1395,10 @@ class ExportMixin(BaseExportMixin, ImportExportMixinBase):
     def _do_file_export(self, file_format, request, queryset, export_form=None):
         """
         Export the queryset to file and return the file response.
-        Returns ``None`` if the export failed with a ``ValueError`` or
-        ``FieldError`` (issue #1723) - the error is added to ``messages``
-        and the caller decides which page to render.
+        Returns ``None`` if the export failed with a ``ValueError``,
+        ``FieldError``, ``OverflowError``, or ``DataError`` (issues #1723,
+        #2209) - the error is added to ``messages`` and the caller decides
+        which page to render.
         """
         try:
             export_data = self.get_export_data(
@@ -1407,7 +1408,7 @@ class ExportMixin(BaseExportMixin, ImportExportMixinBase):
                 encoding=self.to_encoding,
                 export_form=export_form,
             )
-        except (ValueError, FieldError) as e:
+        except (ValueError, FieldError, OverflowError, DataError) as e:
             messages.error(request, str(e))
             return None
         content_type = file_format.get_content_type()

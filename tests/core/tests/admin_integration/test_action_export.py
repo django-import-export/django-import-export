@@ -290,6 +290,21 @@ class ExportActionAdminIntegrationTest(AdminTestMixin, TestCase):
             response = self._post_export_items([str(self.cat1.id), str(cat2_pk)])
         self._check_export_response(response)
 
+    def test_export_post_custom_clean_export_items_overflow_returns_error(self):
+        class OverflowExportForm(SelectableFieldsExportForm):
+            def clean_export_items(self):
+                return ["99999999999999999999"]
+
+        with patch.object(
+            CategoryAdmin, "get_export_form_class", return_value=OverflowExportForm
+        ):
+            response = self._post_export_items([str(self.cat1.id)])
+        self.assertEqual(200, response.status_code)
+        from django.contrib.messages import get_messages
+
+        error_messages = [str(m) for m in get_messages(response.wsgi_request)]
+        self.assertTrue(error_messages)
+
     def test_export_post_custom_clean_export_items_stays_in_export_queryset(self):
         cat1, excluded = self.cat1, Category.objects.create(name="Excluded")
 

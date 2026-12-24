@@ -5,8 +5,13 @@ from itertools import chain
 
 from django import forms
 from django.conf import settings
-from django.core.exceptions import ImproperlyConfigured, ValidationError
-from django.db.models import QuerySet
+from django.core.exceptions import (
+    FieldDoesNotExist,
+    ImproperlyConfigured,
+    ValidationError,
+)
+from django.db import DataError, transaction
+from django.db.models import DurationField, QuerySet
 from django.utils.translation import gettext_lazy as _
 
 from . import constants
@@ -151,11 +156,34 @@ class ExportItemsField(forms.ModelMultipleChoiceField):
             return []
         # the selected rows are read in full here and again by the export; both
         # reads are bounded by DATA_UPLOAD_MAX_NUMBER_FIELDS
+        if value and isinstance(value, (list, tuple)):
+            key = self.to_field_name
+            if not key or key == "pk":
+                target_field = self.queryset.model._meta.pk
+            else:
+                try:
+                    target_field = self.queryset.model._meta.get_field(key)
+                except FieldDoesNotExist:
+                    target_field = None
+            if isinstance(target_field, DurationField):
+                converted = []
+                for item in value:
+                    try:
+                        converted.append(target_field.to_python(item))
+                    except (ValidationError, ValueError, TypeError):
+                        raise ValidationError(
+                            self.error_messages["invalid_choice"],
+                            code="invalid_choice",
+                            params={"value": item},
+                        )
+                value = converted
         try:
-            return super().clean(value)
-        except OverflowError:
-            # SQLite rejects integers outside 64 bits in an IN lookup; Django's In
-            # lookup has no range guard, unlike exact / gt / lt
+            with transaction.atomic(using=self.queryset.db):
+                return super().clean(value)
+        except (OverflowError, ValueError, DataError):
+            # Reject database adaptation/range errors (e.g. SQLite 64-bit
+            # integer overflow in IN lookups, aware datetimes when USE_TZ=False,
+            # out-of-range Decimal values) as invalid_choice instead of 500.
             raise ValidationError(
                 self.error_messages["invalid_choice"],
                 code="invalid_choice",
