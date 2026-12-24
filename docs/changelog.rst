@@ -30,6 +30,7 @@ Enhancements
 Fixes
 #####
 
+- Fixed an error when exporting records from the admin panel which could cause HTTP 500 responses when validating some primary key types (`2209 <https://github.com/django-import-export/django-import-export/issues/2209>`_)
 - Fixed the ``import`` command failing on ``.csv`` files when Windows has ``.csv`` set as an Excel file type (`2265 <https://github.com/django-import-export/django-import-export/pull/2265>`_)
 - Fixed export of a prefetched queryset ignoring the model's ``Meta.ordering`` and exporting in primary key order instead. Prefetched querysets are now exported in ``Meta.ordering`` order; add ``.order_by("pk")`` to keep the old order. See :doc:`release notes<release_notes>` (`2262 <https://github.com/django-import-export/django-import-export/pull/2262>`_)
 - Fixed :ref:`IMPORT_EXPORT_ESCAPE_FORMULAE_ON_EXPORT` not neutralising values starting with ``==``, ``+``, ``-``, ``@`` or whitespace. Formulae are now prefixed with a single quote instead of having a leading ``=`` removed, and non-string values are no longer converted to strings. See :doc:`release notes<release_notes>`

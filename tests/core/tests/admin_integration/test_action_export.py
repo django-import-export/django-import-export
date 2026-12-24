@@ -290,6 +290,32 @@ class ExportActionAdminIntegrationTest(AdminTestMixin, TestCase):
             response = self._post_export_items([str(self.cat1.id), str(cat2_pk)])
         self._check_export_response(response)
 
+    def test_export_post_custom_clean_export_items_out_of_range(self):
+        value = "99999999999999999999"
+
+        class OutOfRangeExportForm(SelectableFieldsExportForm):
+            def clean_export_items(self):
+                return [value]
+
+        with patch.object(
+            CategoryAdmin, "get_export_form_class", return_value=OutOfRangeExportForm
+        ):
+            response = self._post_export_items([str(self.cat1.id)])
+        self.assertFalse(response.has_header("Content-Disposition"))
+        self.assertIn(
+            f"Select a valid choice. {value} is not one of the available choices.",
+            response.content.decode(),
+        )
+
+    def test_export_post_does_not_hide_overflow_error_from_export(self):
+        with (
+            patch.object(
+                CategoryAdmin, "get_export_data", side_effect=OverflowError("bug")
+            ),
+            self.assertRaisesMessage(OverflowError, "bug"),
+        ):
+            self._post_export_items([str(self.cat1.id)])
+
     def test_export_post_custom_clean_export_items_stays_in_export_queryset(self):
         cat1, excluded = self.cat1, Category.objects.create(name="Excluded")
 

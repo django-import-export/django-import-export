@@ -11,6 +11,7 @@ from django.core.exceptions import (
     FieldError,
     ImproperlyConfigured,
     PermissionDenied,
+    ValidationError,
 )
 from django.db import NotSupportedError
 from django.db.models import Exists, OuterRef, QuerySet
@@ -1349,15 +1350,20 @@ class ExportMixin(BaseExportMixin, ImportExportMixinBase):
                 if isinstance(selected, QuerySet):
                     if field.to_field_name:
                         selected = selected.values_list(key, flat=True)
+                    queryset = queryset.filter(**{f"{key}__in": selected})
                 else:
                     selected = field.prepare_value(selected)
-                queryset = queryset.filter(**{f"{key}__in": selected})
+                    try:
+                        queryset = field._filter_selected(queryset, selected)
+                    except ValidationError as e:
+                        form.add_error("export_items", e)
 
-            response = self._do_file_export(
-                file_format, request, queryset, export_form=form
-            )
-            if response is not None:
-                return response
+            if form.is_valid():
+                response = self._do_file_export(
+                    file_format, request, queryset, export_form=form
+                )
+                if response is not None:
+                    return response
 
         context = self.init_request_context_data(request, form)
         request.current_app = self.admin_site.name

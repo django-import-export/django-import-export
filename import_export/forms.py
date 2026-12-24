@@ -1,12 +1,18 @@
 import os.path
 from collections.abc import Iterable
+from contextlib import contextmanager
 from copy import deepcopy
 from itertools import chain
 
 from django import forms
 from django.conf import settings
-from django.core.exceptions import ImproperlyConfigured, ValidationError
-from django.db.models import QuerySet
+from django.core.exceptions import (
+    FieldDoesNotExist,
+    ImproperlyConfigured,
+    ValidationError,
+)
+from django.db import DataError, connections, transaction
+from django.db.models import DurationField, QuerySet
 from django.utils.translation import gettext_lazy as _
 
 from . import constants
@@ -149,18 +155,89 @@ class ExportItemsField(forms.ModelMultipleChoiceField):
             if self.required:
                 raise ValidationError(self.error_messages["required"], code="required")
             return []
+        if not value or not isinstance(value, (list, tuple)):
+            # nothing to look up
+            return super().clean(value)
+        value = self._prepare_keys(value)
         # the selected rows are read in full here and again by the export; both
         # reads are bounded by DATA_UPLOAD_MAX_NUMBER_FIELDS
-        try:
+        with self._reject_database_errors(value):
             return super().clean(value)
-        except OverflowError:
-            # SQLite rejects integers outside 64 bits in an IN lookup; Django's In
-            # lookup has no range guard, unlike exact / gt / lt
-            raise ValidationError(
-                self.error_messages["invalid_choice"],
-                code="invalid_choice",
-                params={"value": ", ".join(map(str, value))},
-            )
+
+    def _filter_selected(self, queryset, value):
+        """
+        Filter ``queryset`` by a list of keys which did not go through
+        ``clean()``, rejecting the values the database cannot handle.
+        """
+        value = self._prepare_keys(value)
+        queryset = queryset.filter(**{f"{self.to_field_name or 'pk'}__in": value})
+        with self._reject_database_errors(value):
+            queryset.exists()
+        return queryset
+
+    def _get_key_field(self):
+        opts = self.queryset.model._meta
+        if self.to_field_name in (None, "", "pk"):
+            field = opts.pk
+        else:
+            try:
+                field = opts.get_field(self.to_field_name)
+            except FieldDoesNotExist:
+                # an annotation
+                return None
+        # a one-to-one key holds the values of the key it points to
+        while field.is_relation:
+            field = field.target_field
+        return field
+
+    def _prepare_keys(self, value):
+        """
+        Reject the keys which cannot be adapted for the database.  Only the
+        adaptation of each key is guarded, so that a ``ValueError`` raised by
+        the queryset itself is not reported as an invalid choice.
+        """
+        field = self._get_key_field()
+        if field is None:
+            return value
+        connection = connections[self.queryset.db]
+        is_duration = isinstance(field, DurationField)
+        keys = []
+        for item in value:
+            try:
+                key = field.to_python(item)
+            except (ValidationError, ValueError, TypeError) as e:
+                if is_duration:
+                    raise self._invalid_choice(item) from e
+                # ModelMultipleChoiceField reports malformed values
+                keys.append(item)
+                continue
+            try:
+                field.get_db_prep_value(key, connection)
+            except (ValueError, ArithmeticError) as e:
+                raise self._invalid_choice(item) from e
+            # the duration lookups do not parse strings
+            keys.append(key if is_duration else item)
+        return keys
+
+    @contextmanager
+    def _reject_database_errors(self, value):
+        """
+        Report values which are out of range for the database as an invalid
+        choice.  The savepoint keeps an enclosing transaction usable:
+        PostgreSQL refuses any further query after an error.
+        """
+        try:
+            with transaction.atomic(using=self.queryset.db):
+                yield
+        except (OverflowError, DataError) as e:
+            raise self._invalid_choice(", ".join(map(str, value))) from e
+
+    def _invalid_choice(self, value):
+        return ValidationError(
+            self.error_messages["invalid_choice"],
+            code="invalid_choice",
+            params={"value": value},
+        )
 
     @classmethod
     def check_field(cls, field):
