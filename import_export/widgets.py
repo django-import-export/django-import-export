@@ -1124,7 +1124,9 @@ class ManyToManyWidget(RelatedModelWidgetMixin, Widget):
         if isinstance(value, numbers.Number):
             int_value = int(value)
             if value != int_value:
-                raise ValueError(f"Value '{value}' is not an integer.")
+                raise ValueError(
+                    _("Value '%(value)s' is not an integer.") % {"value": value}
+                )
             ids = [int_value]
         else:
             ids = value.split(self.separator)

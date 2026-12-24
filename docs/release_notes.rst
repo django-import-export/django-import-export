@@ -91,12 +91,20 @@ Breaking changes
 
 * :class:`~import_export.widgets.ForeignKeyWidget` and
   :class:`~import_export.widgets.ManyToManyWidget` now look up numeric zero,
-  including ``Decimal("0")`` and NumPy integer zero in datasets built in code.
-  If no object matches, ``ForeignKeyWidget.clean()`` raises ``DoesNotExist``
-  and ``ManyToManyWidget.clean()`` returns an empty queryset, clearing the
-  relation. Both widgets treat ``None``, ``False`` and empty strings as
-  blank. If your imports use zero to mean "no relation", use ``None`` or
-  an empty string instead.
+  including ``Decimal("0")``, ``Fraction(0)`` and NumPy integer zero in datasets
+  built in code. If no object matches, ``ForeignKeyWidget.clean()`` raises
+  ``DoesNotExist`` and ``ManyToManyWidget.clean()`` returns an empty queryset,
+  clearing the relation. Both widgets treat ``None``, ``False`` and empty
+  strings as blank. If your imports use zero to mean "no relation", use
+  ``None`` or an empty string instead.
+
+  Additionally, :meth:`~import_export.widgets.ManyToManyWidget.clean` now raises
+  ``ValueError`` for non-integral numeric values (such as ``1.5``), where it
+  previously truncated them to an integer (e.g. looking up pk ``1``).
+  :meth:`~import_export.widgets.ForeignKeyWidget.clean` now also tries an
+  integer lookup first for integral ``Decimal``, ``Fraction`` and NumPy values
+  on text lookup fields (e.g. ``Decimal("1.0")`` looks up ``"1"`` before falling
+  back to ``"1.0"``, where previously only ``"1.0"`` was queried).
   See `PR 2238 <https://github.com/django-import-export/django-import-export/pull/2238>`_
   and `issue 2251 <https://github.com/django-import-export/django-import-export/issues/2251>`_.
 

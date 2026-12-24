@@ -824,16 +824,9 @@ class ForeignKeyWidgetTest(TestCase):
     def test_clean(self):
         self.assertEqual(self.widget.clean(self.author.id), self.author)
 
-    def test_clean_numeric_zero(self):
+    def test_clean_numeric_zero_integer_field(self):
         author = Author.objects.create(name="Zero", resource=0)
         widget = widgets.ForeignKeyWidget(Author, field="resource")
-        for value in numeric_lookup_values(0):
-            with self.subTest(value=value):
-                self.assertEqual(widget.clean(value), author)
-
-    def test_clean_numeric_zero_text_field(self):
-        author = Author.objects.create(name="0")
-        widget = widgets.ForeignKeyWidget(Author, field="name")
         for value in numeric_lookup_values(0):
             with self.subTest(value=value):
                 self.assertEqual(widget.clean(value), author)
@@ -860,9 +853,14 @@ class ForeignKeyWidgetTest(TestCase):
     def test_clean_numeric_zero(self):
         widget = widgets.ForeignKeyWidget(Author, field="name")
         author = Author.objects.create(name="0")
-        for value in (0, 0.0, "0"):
+        for value in (*numeric_lookup_values(0), "0"):
             with self.subTest(value=value):
                 self.assertEqual(widget.clean(value), author)
+
+    def test_clean_complex_number_text_field(self):
+        widget = widgets.ForeignKeyWidget(Author, field="name")
+        author = Author.objects.create(name=str(1j))
+        self.assertEqual(widget.clean(1j), author)
 
     @skipUnlessDBFeature("allows_auto_pk_0")
     def test_clean_numeric_zero_pk(self):
@@ -1033,13 +1031,6 @@ class CachedForeignKeyWidgetTest(TestCase):
         """Ensure lookup works when value is a string (as from CSV import)."""
         self.assertEqual(self.widget.clean(str(self.author.id)), self.author)
 
-    def test_clean_numeric_zero(self):
-        author = Author.objects.create(name="0")
-        widget = widgets.CachedForeignKeyWidget(Author, field="name")
-        for value in numeric_lookup_values(0):
-            with self.subTest(value=value):
-                self.assertEqual(widget.clean(value), author)
-
     def test_clean_empty(self):
         self.assertEqual(self.widget.clean(""), None)
 
@@ -1049,7 +1040,7 @@ class CachedForeignKeyWidgetTest(TestCase):
     def test_clean_numeric_zero(self):
         widget = widgets.CachedForeignKeyWidget(Author, field="name")
         author = Author.objects.create(name="0")
-        for value in (0, 0.0, "0"):
+        for value in (*numeric_lookup_values(0), "0"):
             with self.subTest(value=value):
                 self.assertEqual(widget.clean(value), author)
 
