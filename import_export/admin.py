@@ -11,8 +11,9 @@ from django.core.exceptions import (
     FieldError,
     ImproperlyConfigured,
     PermissionDenied,
+    ValidationError,
 )
-from django.db import DataError, NotSupportedError
+from django.db import NotSupportedError
 from django.db.models import Exists, OuterRef, QuerySet
 from django.db.models.query import ModelIterable
 from django.forms import MultipleHiddenInput
@@ -1349,15 +1350,20 @@ class ExportMixin(BaseExportMixin, ImportExportMixinBase):
                 if isinstance(selected, QuerySet):
                     if field.to_field_name:
                         selected = selected.values_list(key, flat=True)
+                    queryset = queryset.filter(**{f"{key}__in": selected})
                 else:
                     selected = field.prepare_value(selected)
-                queryset = queryset.filter(**{f"{key}__in": selected})
+                    try:
+                        queryset = field._filter_selected(queryset, selected)
+                    except ValidationError as e:
+                        form.add_error("export_items", e)
 
-            response = self._do_file_export(
-                file_format, request, queryset, export_form=form
-            )
-            if response is not None:
-                return response
+            if form.is_valid():
+                response = self._do_file_export(
+                    file_format, request, queryset, export_form=form
+                )
+                if response is not None:
+                    return response
 
         context = self.init_request_context_data(request, form)
         request.current_app = self.admin_site.name
@@ -1395,10 +1401,9 @@ class ExportMixin(BaseExportMixin, ImportExportMixinBase):
     def _do_file_export(self, file_format, request, queryset, export_form=None):
         """
         Export the queryset to file and return the file response.
-        Returns ``None`` if the export failed with a ``ValueError``,
-        ``FieldError``, ``OverflowError``, or ``DataError`` (issues #1723,
-        #2209) - the error is added to ``messages`` and the caller decides
-        which page to render.
+        Returns ``None`` if the export failed with a ``ValueError`` or
+        ``FieldError`` (issue #1723) - the error is added to ``messages``
+        and the caller decides which page to render.
         """
         try:
             export_data = self.get_export_data(
@@ -1408,7 +1413,7 @@ class ExportMixin(BaseExportMixin, ImportExportMixinBase):
                 encoding=self.to_encoding,
                 export_form=export_form,
             )
-        except (ValueError, FieldError, OverflowError, DataError) as e:
+        except (ValueError, FieldError) as e:
             messages.error(request, str(e))
             return None
         content_type = file_format.get_content_type()
