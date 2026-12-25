@@ -5,6 +5,7 @@ from io import BytesIO, StringIO, TextIOWrapper
 from unittest import mock
 from unittest.mock import patch
 
+import tablib
 from core.models import Book, Category
 from django.core.management import call_command
 from django.core.management.base import CommandError
@@ -144,6 +145,23 @@ class ImportCommandTest(TestCase):
             format="XLSX",
             interactive=False,
         )
+
+    def test_import_command_detects_format_from_extension(self):
+        # ".yaml" is not in mimetypes, so the format is detected by extension
+        dataset = tablib.Dataset().load(CSV_CONTENT, format="csv")
+        with tempfile.NamedTemporaryFile(mode="w+", suffix=".yaml") as tmp_yaml:
+            tmp_yaml.write(dataset.export("yaml"))
+            tmp_yaml.seek(0)
+            call_command(
+                "import",
+                "core.Book",
+                tmp_yaml.name,
+                stdout=self.out,
+                stderr=self.err,
+                interactive=False,
+            )
+
+        self.assertEqual(Book.objects.count(), 1)
 
     def test_import_command_dry_run(self):
         with temporary_csv(CSV_CONTENT) as file_name:
