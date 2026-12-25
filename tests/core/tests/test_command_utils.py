@@ -1,7 +1,6 @@
 from pathlib import Path
-from unittest.mock import patch
-
 from unittest import mock
+from unittest.mock import patch
 
 from core.admin import BookResource
 from core.models import Book
