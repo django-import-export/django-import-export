@@ -1,4 +1,5 @@
 from pathlib import Path
+from unittest import mock
 from unittest.mock import patch
 
 from core.admin import BookResource
@@ -84,6 +85,28 @@ class GetFormatClassTest(TestCase):
         self.assertIn(
             "Cannot find format for MIME type 'application/pdf'", str(context.exception)
         )
+
+    def test_load_by_file_name_with_extension_unknown_to_mimetypes(self):
+        # mimetypes has no entry for ".yaml", but YAML is a supported format
+        format_class = get_format_class(None, "test.yaml")
+        self.assertIsInstance(format_class, base_formats.YAML)
+
+    def test_load_by_file_name_with_alternate_extension(self):
+        format_class = get_format_class(None, "test.yml")
+        self.assertIsInstance(format_class, base_formats.YAML)
+
+    def test_load_by_file_name_with_upper_case_extension(self):
+        format_class = get_format_class(None, "test.YAML")
+        self.assertIsInstance(format_class, base_formats.YAML)
+
+    @mock.patch("import_export.command_utils.mimetypes.guess_type")
+    def test_load_by_file_name_with_unmapped_mime_type_and_known_extension(
+        self, mock_guess_type
+    ):
+        # a system can map ".yaml" to a type which is not in the format mapping
+        mock_guess_type.return_value = ("application/x-yaml", None)
+        format_class = get_format_class(None, "test.yaml")
+        self.assertIsInstance(format_class, base_formats.YAML)
 
 
 class GetDefaultFormatNamesTest(TestCase):
