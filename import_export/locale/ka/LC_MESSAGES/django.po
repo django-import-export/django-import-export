@@ -1,0 +1,234 @@
+# Georgian translation of django-import-export.
+# This file is distributed under the same license as the django-import-export package.
+# LevXddd <le1vxddd@gmail.com>, 2026.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: django-import-export\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-25 23:16+0400\n"
+"PO-Revision-Date: 2026-12-26 00:01+0400\n"
+"Last-Translator: LevXddd <le1vxddd@gmail.com>\n"
+"Language: ka\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n!=1);\n"
+
+#: admin.py templates/admin/import_export/change_list_import_item.html
+#: templates/admin/import_export/import.html
+msgid "Import"
+msgstr "იმპორტი"
+
+#: admin.py
+#, python-brace-format
+msgid "Import finished: {} new, {} updated, {} deleted and {} skipped {}."
+msgstr "იმპორტი დასრულდა: {} ახალი, {} განახლებული, {} წაშლილი და {} გამოტოვებული {}."
+
+#: admin.py
+msgid ""
+"The uploaded import file could not be verified, or the import has expired. "
+"Please upload the file again."
+msgstr ""
+"მოცემული საიმპორტო ფაილის შემოწმება შეუძლებელია, ან იმპორტს ვადა გაუვიდა. "
+"გთხოვთ, ატვირთეთ ფაილი კიდევ ერთხელ."
+
+#: admin.py
+#, python-format
+msgid ""
+"%(exc_name)s encountered while trying to read file. Ensure you have chosen "
+"the correct format for the file."
+msgstr ""
+"%(exc_name)s დაფიქსირდა ფაილის წაკითხვის დროს. შეამოწმეთ, რომ შეარჩიეთ "
+"ფაილის სწორი ფორმატი"
+
+#: admin.py
+msgid ""
+"No valid data to import. Ensure your file has the correct headers or data "
+"for import."
+msgstr ""
+"არ არის ვალიდური მონაცემები იმპორტისთვის. შეამოწმეთ, რომ თქვენს ფაილს აქვს სწორი სათაურები ან მონაცემები "
+"იმპორტისთვის"
+
+#: admin.py
+msgid "The import preview has expired. Please upload the file again."
+msgstr "საიმპორტოს წინასწარი ნახვის ვადა გაუვიდა. გთხოვთ, ატვირთეთ ფაილი კიდევ ერთხელ."
+
+#: admin.py templates/admin/import_export/change_form.html
+#: templates/admin/import_export/change_list_export_item.html
+#: templates/admin/import_export/export.html
+msgid "Export"
+msgstr "ექსპორტი"
+
+#: admin.py
+#, python-format
+msgid "Export selected %(verbose_name_plural)s"
+msgstr "არჩეული %(verbose_name_plural)s-ის ექსპორტი"
+
+#: formats/base_formats.py
+msgid "export failed due to IllegalCharacterError"
+msgstr "ექსპორტი ვერ მოხერხდა IllegalCharacterError-ის გამო"
+
+#: forms.py
+msgid "Resource"
+msgstr "რესურსი"
+
+#: forms.py
+msgid "Format"
+msgstr "ფორმატი"
+
+#: forms.py
+msgid "File to import"
+msgstr "ფაილი იმპორტისთვის"
+
+#: forms.py
+msgid "Form is not validated, call `is_valid` first"
+msgstr "ფორმა არ არის ვალიდური ჯერჯერობით, პირველ რიგში გამოიძახეთ `is_valid`"
+
+#: forms.py
+#, python-format
+msgid "Select at least 1 field for \"%(resource_name)s\" to export"
+msgstr "აირჩიეთ მინიმუმ 1 ველი \"%(resource_name)s\"-ის ექსპორტისთვის"
+
+#: resources.py
+#, python-format
+msgid ""
+"The primary key of an existing instance cannot be changed by an import "
+"(existing: '%(existing)s', imported: '%(imported)s')"
+msgstr ""
+"მოცემული ჩანაწერის პირველადი გასაღების შეცვლა იმპორტით დაუშვებელია "
+"(existing: '%(existing)s', imported: '%(imported)s')"
+
+
+
+
+#: resources.py
+#, python-format
+msgid ""
+"The following fields are declared in 'import_id_fields' but are not present "
+"in the resource fields: %s"
+msgstr ""
+"მოცემული ველები არიან განსაზღვრული 'import_id_fields'-ში, მაგრამ არ არსებობენ "
+"რესურსის ველებში: %s"
+
+
+#: resources.py
+#, python-format
+msgid ""
+"The following fields are declared in 'import_id_fields' but are not present "
+"in the file headers: %s"
+msgstr "მოცემული ველები არიან განსაზღვრული 'import_id_fields'-ში, თუმცა არ არსებობენ "
+"ფაილის სათაურებში: %s"
+
+#: templates/admin/import_export/base.html
+msgid "Home"
+msgstr "მთავარი"
+
+#: templates/admin/import_export/export.html
+#, python-format
+msgid "Export %(len)s selected item."
+msgid_plural "Export %(len)s selected items."
+msgstr[0] "%(len)s არჩეული ელემენტის ექსპორტი."
+msgstr[1] "%(len)s არჩეული ელემენტის ექსპორტი."
+#: templates/admin/import_export/export.html
+#: templates/admin/import_export/resource_fields_list.html
+msgid "This exporter will export the following fields: "
+msgstr "მოცემული ექსპორტერი შემდეგი ველების ექსპორტს განახორციელებს: "
+
+#: templates/admin/import_export/export.html
+msgid "Select all"
+msgstr "ყველაფრის არჩევა"
+
+#: templates/admin/import_export/export.html
+#: templates/admin/import_export/import.html
+msgid "Submit"
+msgstr "გაგზავნა"
+
+#: templates/admin/import_export/import.html
+msgid ""
+"Below is a preview of data to be imported. If you are satisfied with the "
+"results, click 'Confirm import'"
+msgstr ""
+"ქვემოთ მოცემულია დასაიმპორტირებელი მონაცემების წინასწარი ნახვა. "
+"თუ კმაყოფილი ხართ შედეგებით, დააჭირეთ ღილაკს 'დაამტკიცეთ იმპორტი'"
+
+#: templates/admin/import_export/import.html
+msgid "Confirm import"
+msgstr "დაამტკიცეთ იმპორტი"
+
+#: templates/admin/import_export/import.html
+msgid "Errors"
+msgstr "შეცდომები"
+
+#: templates/admin/import_export/import.html
+msgid "Line number"
+msgstr "სტრიქონის ნომერი"
+
+#: templates/admin/import_export/import.html
+msgid "Some rows failed to validate"
+msgstr "ზოგიერთი სტრიქონის ვალიდაცია ვერ მოხერხდა"
+
+#: templates/admin/import_export/import.html
+msgid ""
+"Please correct these errors in your data where possible, then reupload it "
+"using the form above."
+msgstr ""
+"გთხოვთ, გაასწორეთ ეს შეცდომები თქვენს მონაცემებში, სადაც შესაძლებელია, "
+"ამის შემდეგ კი ხელახლა ატვირთეთ ზემოთ მოცემული ფორმის მეშვეობით"
+
+#: templates/admin/import_export/import.html
+msgid "Row"
+msgstr "სტრიქონი"
+
+#: templates/admin/import_export/import.html
+msgid "Non field specific"
+msgstr "ცალკეულ ველთან არა დაკავშირებული"
+
+#: templates/admin/import_export/import.html
+msgid "Preview"
+msgstr "წინასწარ ნახვა"
+
+#: templates/admin/import_export/import.html
+msgid "New"
+msgstr "ახალი"
+
+#: templates/admin/import_export/import.html
+msgid "Skipped"
+msgstr "გამოტოვებული"
+
+#: templates/admin/import_export/import.html
+msgid "Delete"
+msgstr "წაშლა"
+
+#: templates/admin/import_export/import.html
+msgid "Update"
+msgstr "განახლება"
+
+#: templates/admin/import_export/preview_pagination.html
+msgid "Previous"
+msgstr "წინა"
+
+#: templates/admin/import_export/preview_pagination.html
+#, python-format
+msgid "Page %(current)s of %(total)s (%(total_rows)s rows with errors)"
+msgstr "გვერდი %(current)s / %(total)s (%(total_rows)s შეცდომიანი სტრიქონი)"
+#: templates/admin/import_export/preview_pagination.html
+#, python-format
+msgid "Page %(current)s of %(total)s (%(total_rows)s rows)"
+msgstr "გვერდი %(current)s / %(total)s (%(total_rows)s სტრიქონი)"
+
+#: templates/admin/import_export/preview_pagination.html
+msgid "Next"
+msgstr "შემდეგი"
+
+#: templates/admin/import_export/resource_fields_list.html
+msgid "This importer will import the following fields: "
+msgstr "მოცემული იმპორტერი დაიმპორტავს შემდეგ ველებს: "
+
+#: widgets.py
+msgid "Value could not be parsed."
+msgstr "მნიშვნელობის დამუშავება ვერ მოხერხდა."
+
+#: widgets.py
+msgid "use_natural_foreign_keys and key_is_id cannot both be True"
+msgstr "use_natural_foreign_keys და key_is_id ერთდროულად ვერ იქნება True"
