@@ -4,6 +4,7 @@ from django.apps import apps
 from django.core.management.base import CommandError
 from django.http.response import mimetypes
 from django.utils.module_loading import import_string
+from tablib.core import UnsupportedFormat
 
 from import_export.formats.base_formats import CSV, get_default_formats
 from import_export.resources import modelresource_factory
@@ -39,12 +40,16 @@ def get_mime_type_format_mapping():
 def get_extension_format_mapping():
     mapping = {}
     for format in get_default_formats():
-        # Reading the extensions of a format whose optional dependency is not
-        # installed raises, and an unavailable format cannot import anything
-        # anyway, so it must not break the lookup for the formats which work.
-        if not format.is_available():
+        try:
+            if not format.is_available():
+                continue
+            extensions = format().get_extensions()
+        except (AttributeError, ImportError, TypeError, UnsupportedFormat):
+            # A format whose dependency is missing, or which cannot report its
+            # extensions, cannot import anything either, and must not break the
+            # lookup for the formats which can.
             continue
-        for extension in format().get_extensions():
+        for extension in extensions:
             mapping[f".{extension.lower()}"] = format
     return mapping
 

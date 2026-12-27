@@ -28,6 +28,15 @@ class UnavailableFormat(base_formats.Format):
         raise ImportError("missing optional dependency")
 
 
+class NoExtensionsFormat(base_formats.Format):
+    """A format which is available but cannot report its extensions."""
+
+    CONTENT_TYPE = "application/x-no-extensions"
+
+    def get_extensions(self):
+        return self.get_format().extensions
+
+
 class PipeCSV(base_formats.CSV):
     """A format which adds its own extension to the tablib ones."""
 
@@ -106,16 +115,28 @@ class GetFormatClassTest(TestCase):
             "Cannot find format for MIME type 'application/pdf'", str(context.exception)
         )
 
-    def test_load_by_file_name_with_extension_unknown_to_mimetypes(self):
+    @mock.patch(
+        "import_export.command_utils.mimetypes.guess_type",
+        return_value=(None, None),
+    )
+    def test_load_by_file_name_with_extension_unknown_to_mimetypes(self, mocked):
         # mimetypes has no entry for ".yaml", but YAML is a supported format
         format_class = get_format_class(None, "test.yaml")
         self.assertIsInstance(format_class, base_formats.YAML)
 
-    def test_load_by_file_name_with_alternate_extension(self):
+    @mock.patch(
+        "import_export.command_utils.mimetypes.guess_type",
+        return_value=(None, None),
+    )
+    def test_load_by_file_name_with_alternate_extension(self, mocked):
         format_class = get_format_class(None, "test.yml")
         self.assertIsInstance(format_class, base_formats.YAML)
 
-    def test_load_by_file_name_with_upper_case_extension(self):
+    @mock.patch(
+        "import_export.command_utils.mimetypes.guess_type",
+        return_value=(None, None),
+    )
+    def test_load_by_file_name_with_upper_case_extension(self, mocked):
         format_class = get_format_class(None, "test.YAML")
         self.assertIsInstance(format_class, base_formats.YAML)
 
@@ -131,6 +152,16 @@ class GetFormatClassTest(TestCase):
         # An unavailable format must not break detection for the others.
         self.assertIsInstance(get_format_class(None, "test.csv"), base_formats.CSV)
         # The extension mapping is built for this one, and must not raise.
+        with self.assertRaises(CommandError) as context:
+            get_format_class(None, "books.unknown")
+        self.assertIn("Cannot determine MIME type", str(context.exception))
+
+    @override_settings(IMPORT_EXPORT_FORMATS=[base_formats.CSV, NoExtensionsFormat])
+    def test_load_by_file_name_ignores_formats_without_extensions(self):
+        base_formats.get_default_formats.cache_clear()
+        self.addCleanup(base_formats.get_default_formats.cache_clear)
+        # A format which cannot report its extensions must not break the others.
+        self.assertIsInstance(get_format_class(None, "test.csv"), base_formats.CSV)
         with self.assertRaises(CommandError) as context:
             get_format_class(None, "books.unknown")
         self.assertIn("Cannot determine MIME type", str(context.exception))

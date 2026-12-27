@@ -146,7 +146,11 @@ class ImportCommandTest(TestCase):
             interactive=False,
         )
 
-    def test_import_command_detects_format_from_extension(self):
+    @mock.patch(
+        "import_export.command_utils.mimetypes.guess_type",
+        return_value=(None, None),
+    )
+    def test_import_command_detects_format_from_extension(self, mocked):
         # ".yaml" is not in mimetypes, so the format is detected by extension
         dataset = tablib.Dataset().load(CSV_CONTENT, format="csv")
         with tempfile.NamedTemporaryFile(mode="w+", suffix=".yaml") as tmp_yaml:
