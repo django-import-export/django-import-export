@@ -141,6 +141,13 @@ Breaking changes
   with ``CachedInstanceLoader`` the import stops with ``DoesNotExist``. Previously the row was imported as new.
   See `issue 2242 <https://github.com/django-import-export/django-import-export/issues/2242>`_.
 
+* ``ForeignKeyWidget.render()`` with ``key_is_id=True`` (the default for model
+  foreign keys) now exports a related key of ``0`` as ``0`` instead of an empty
+  value. Exports containing such rows will change, and re-importing them now
+  sets the relation instead of clearing it. No action is needed unless you rely
+  on ``0`` being exported as empty. See
+  `issue 2271 <https://github.com/django-import-export/django-import-export/issues/2271>`_.
+
 * This release fixes an issue with form field name clashes (see `2108
   <https://github.com/django-import-export/django-import-export/pull/2108>`_).
 
