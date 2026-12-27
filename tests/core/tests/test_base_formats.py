@@ -61,6 +61,16 @@ class FormatTest(TestCase):
     def test_get_extension(self):
         self.assertEqual("", self.format.get_extension())
 
+    def test_get_extensions(self):
+        self.assertEqual((), self.format.get_extensions())
+
+    def test_get_extensions_with_extension(self):
+        class MyFormat(base_formats.Format):
+            def get_extension(self):
+                return "foo"
+
+        self.assertEqual(("foo",), MyFormat().get_extensions())
+
     def test_get_content_type(self):
         self.assertEqual("application/octet-stream", self.format.get_content_type())
 
@@ -368,6 +378,18 @@ class CSVTest(TestCase):
 
     def test_get_extension(self):
         self.assertEqual("csv", self.format.get_extension())
+
+    def test_get_extensions(self):
+        self.assertIn("csv", self.format.get_extensions())
+
+    def test_get_extensions_includes_overridden_extension(self):
+        class SubclassedCSV(base_formats.CSV):
+            def get_extension(self):
+                return "psv"
+
+        extensions = SubclassedCSV().get_extensions()
+        self.assertIn("psv", extensions)
+        self.assertIn("csv", extensions)
 
     def test_content_type(self):
         self.assertEqual("text/csv", self.format.get_content_type())

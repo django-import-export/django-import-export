@@ -150,7 +150,10 @@ class TablibFormat(Format):
         return self.get_format().extensions[0]
 
     def get_extensions(self):
-        return tuple(self.get_format().extensions)
+        # Include the extension from get_extension() first, so that a subclass
+        # which overrides it is still detected from the file name.
+        extensions = (self.get_extension(), *self.get_format().extensions)
+        return tuple(dict.fromkeys(ext for ext in extensions if ext))
 
     def get_content_type(self):
         return self.CONTENT_TYPE

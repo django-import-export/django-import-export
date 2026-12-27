@@ -5,7 +5,7 @@ from unittest.mock import patch
 from core.admin import BookResource
 from core.models import Book
 from django.core.management import CommandError
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from import_export.command_utils import (
     get_default_format_names,
@@ -13,6 +13,26 @@ from import_export.command_utils import (
     get_resource_class,
 )
 from import_export.formats import base_formats
+
+
+class UnavailableFormat(base_formats.Format):
+    """A format whose optional dependency is not installed."""
+
+    CONTENT_TYPE = "application/x-unavailable"
+
+    @classmethod
+    def is_available(cls):
+        return False
+
+    def get_extensions(self):
+        raise ImportError("missing optional dependency")
+
+
+class PipeCSV(base_formats.CSV):
+    """A format which adds its own extension to the tablib ones."""
+
+    def get_extension(self):
+        return "psv"
 
 
 class GetResourceClassTest(TestCase):
@@ -98,6 +118,28 @@ class GetFormatClassTest(TestCase):
     def test_load_by_file_name_with_upper_case_extension(self):
         format_class = get_format_class(None, "test.YAML")
         self.assertIsInstance(format_class, base_formats.YAML)
+
+    def test_load_by_file_name_without_extension(self):
+        with self.assertRaises(CommandError) as context:
+            get_format_class(None, "books")
+        self.assertIn("Cannot determine MIME type", str(context.exception))
+
+    @override_settings(IMPORT_EXPORT_FORMATS=[base_formats.CSV, UnavailableFormat])
+    def test_load_by_file_name_ignores_unavailable_formats(self):
+        base_formats.get_default_formats.cache_clear()
+        self.addCleanup(base_formats.get_default_formats.cache_clear)
+        # An unavailable format must not break detection for the others.
+        self.assertIsInstance(get_format_class(None, "test.csv"), base_formats.CSV)
+        # The extension mapping is built for this one, and must not raise.
+        with self.assertRaises(CommandError) as context:
+            get_format_class(None, "books.unknown")
+        self.assertIn("Cannot determine MIME type", str(context.exception))
+
+    @override_settings(IMPORT_EXPORT_FORMATS=[PipeCSV])
+    def test_load_by_file_name_uses_overridden_extension(self):
+        base_formats.get_default_formats.cache_clear()
+        self.addCleanup(base_formats.get_default_formats.cache_clear)
+        self.assertIsInstance(get_format_class(None, "data.psv"), PipeCSV)
 
     @mock.patch("import_export.command_utils.mimetypes.guess_type")
     def test_load_by_file_name_with_unmapped_mime_type_and_known_extension(

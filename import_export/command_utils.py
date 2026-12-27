@@ -37,11 +37,16 @@ def get_mime_type_format_mapping():
 
 
 def get_extension_format_mapping():
-    return {
-        f".{extension.lower()}": format
-        for format in get_default_formats()
-        for extension in format().get_extensions()
-    }
+    mapping = {}
+    for format in get_default_formats():
+        # Reading the extensions of a format whose optional dependency is not
+        # installed raises, and an unavailable format cannot import anything
+        # anyway, so it must not break the lookup for the formats which work.
+        if not format.is_available():
+            continue
+        for extension in format().get_extensions():
+            mapping[f".{extension.lower()}"] = format
+    return mapping
 
 
 def _get_format_class_for_extension(file_name):
