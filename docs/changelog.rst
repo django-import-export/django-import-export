@@ -31,6 +31,7 @@ Fixes
 #####
 
 - Fixed ``JSONWidget.clean()`` and ``SimpleArrayWidget.clean()`` raising ``TypeError`` / ``AttributeError`` for already-parsed values (dict, list, number, bool), as produced by JSON and YAML imports. Such values are now returned as-is, and ``JSONWidget.clean()`` rejects non-serialisable values (e.g. dates from YAML imports) with ``ValueError`` (`1796 <https://github.com/django-import-export/django-import-export/issues/1796>`_)
+- Fixed the breadcrumbs on the import and export pages losing their styling on Django 6.1. See :doc:`release notes<release_notes>` (`2236 <https://github.com/django-import-export/django-import-export/issues/2236>`_)
 - Fixed the ``import`` management command failing to detect the format of a ``.yaml`` or ``.yml`` file, so a YAML import needed ``--format``. The format is now guessed from the file extension when the mimetype is unknown or is not mapped to a format (`2268 <https://github.com/django-import-export/django-import-export/issues/2268>`_)
 - Fixed the ``import`` command failing on ``.csv`` files when Windows has ``.csv`` set as an Excel file type (`2265 <https://github.com/django-import-export/django-import-export/pull/2265>`_)
 - Fixed export of a prefetched queryset ignoring the model's ``Meta.ordering`` and exporting in primary key order instead. Prefetched querysets are now exported in ``Meta.ordering`` order; add ``.order_by("pk")`` to keep the old order. See :doc:`release notes<release_notes>` (`2262 <https://github.com/django-import-export/django-import-export/pull/2262>`_)
@@ -85,7 +86,6 @@ i18n
 
 - Updated Arabic translation (`2257 <https://github.com/django-import-export/django-import-export/pull/2257>`_)
 - Added Georgian translation (`2270 <https://github.com/django-import-export/django-import-export/pull/2270>`_)
-
 
 4.4.8 (2026-12-17)
 -------------------
