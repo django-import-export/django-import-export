@@ -31,11 +31,13 @@ Fixes
 #####
 
 - Fixed ``JSONWidget.clean()`` and ``SimpleArrayWidget.clean()`` raising ``TypeError`` / ``AttributeError`` for already-parsed values (dict, list, number, bool), as produced by JSON and YAML imports. Such values are now returned as-is, and ``JSONWidget.clean()`` rejects non-serialisable values (e.g. dates from YAML imports) with ``ValueError`` (`1796 <https://github.com/django-import-export/django-import-export/issues/1796>`_)
+- Fixed the ``import`` management command failing to detect the format of a ``.yaml`` or ``.yml`` file, so a YAML import needed ``--format``. The format is now guessed from the file extension when the mimetype is unknown or is not mapped to a format (`2268 <https://github.com/django-import-export/django-import-export/issues/2268>`_)
+- Fixed the ``import`` command failing on ``.csv`` files when Windows has ``.csv`` set as an Excel file type (`2265 <https://github.com/django-import-export/django-import-export/pull/2265>`_)
 - Fixed export of a prefetched queryset ignoring the model's ``Meta.ordering`` and exporting in primary key order instead. Prefetched querysets are now exported in ``Meta.ordering`` order; add ``.order_by("pk")`` to keep the old order. See :doc:`release notes<release_notes>` (`2262 <https://github.com/django-import-export/django-import-export/pull/2262>`_)
 - Fixed :ref:`IMPORT_EXPORT_ESCAPE_FORMULAE_ON_EXPORT` not neutralising values starting with ``==``, ``+``, ``-``, ``@`` or whitespace. Formulae are now prefixed with a single quote instead of having a leading ``=`` removed, and non-string values are no longer converted to strings. See :doc:`release notes<release_notes>`
 - Fixed the ``import`` management command reporting success and exiting with status ``0`` when rows failed validation. It now lists the invalid rows and fields, rolls back the import if transactions are enabled (otherwise it warns that some rows may have been saved), and exits with status ``1`` (`2244 <https://github.com/django-import-export/django-import-export/issues/2244>`_)
-- Fixed ``ForeignKeyWidget.clean()`` (and ``CachedForeignKeyWidget``) treating a numeric ``0`` as an empty value instead of looking up the related object (`2242 <https://github.com/django-import-export/django-import-export/issues/2242>`_)
-- Fixed ``ManyToManyWidget.clean()`` treating a numeric ``0`` as an empty value (`2238 <https://github.com/django-import-export/django-import-export/pull/2238>`_)
+- Fixed ``ForeignKeyWidget.render()`` with ``key_is_id=True`` (the default for model foreign keys) exporting a related pk of ``0`` as an empty value, so it re-imported as ``None``. See :doc:`release notes<release_notes>` (`2271 <https://github.com/django-import-export/django-import-export/issues/2271>`_)
+- Fixed ``ForeignKeyWidget.clean()`` (and ``CachedForeignKeyWidget``) and ``ManyToManyWidget.clean()`` treating numeric zero as empty, including for ``Decimal``, ``Fraction`` and NumPy integers. ``ManyToManyWidget.clean()`` also accepts integral non-zero values of these types and rejects fractional numeric values with ``ValueError`` (`2238 <https://github.com/django-import-export/django-import-export/pull/2238>`_, `2242 <https://github.com/django-import-export/django-import-export/issues/2242>`_, `2251 <https://github.com/django-import-export/django-import-export/issues/2251>`_)
 - Fixed an admin import failing with an unhandled exception after its rows were saved when a model's ``__str__`` raises or returns a non-string. Such rows get no log entry and a warning is logged (`2241 <https://github.com/django-import-export/django-import-export/issues/2241>`_)
 - Fixed ``DurationWidget.clean()`` silently importing unparseable strings and the number ``0`` as ``None``; it now raises ``ValueError`` for any value which is neither empty nor a parseable duration, and interprets numeric input as seconds (`2227 <https://github.com/django-import-export/django-import-export/issues/2227>`_)
 - Fixed ``DurationWidget.clean()`` rejecting native ``timedelta`` values, and returning ``None`` for ``timedelta(0)``, for example when re-importing durations read from an xlsx file (`2224 <https://github.com/django-import-export/django-import-export/pull/2224>`_)
@@ -82,6 +84,8 @@ i18n
 ####
 
 - Updated Arabic translation (`2257 <https://github.com/django-import-export/django-import-export/pull/2257>`_)
+- Added Georgian translation (`2270 <https://github.com/django-import-export/django-import-export/pull/2270>`_)
+
 
 4.4.8 (2026-12-17)
 -------------------

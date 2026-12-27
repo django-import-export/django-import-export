@@ -1,9 +1,11 @@
 import os
 import tempfile
+from contextlib import contextmanager
 from io import BytesIO, StringIO, TextIOWrapper
 from unittest import mock
 from unittest.mock import patch
 
+import tablib
 from core.models import Book, Category
 from django.core.management import call_command
 from django.core.management.base import CommandError
@@ -61,19 +63,28 @@ class CategoryBulkResource(ModelResource):
         use_transactions = False
 
 
+@contextmanager
+def temporary_csv(content):
+    # the file is closed before it is used, because Windows does not allow an
+    # open NamedTemporaryFile to be opened again by the import command
+    with tempfile.TemporaryDirectory() as directory:
+        file_name = os.path.join(directory, "import.csv")
+        with open(file_name, "w") as csv_file:
+            csv_file.write(content)
+        yield file_name
+
+
 class ImportCommandTest(TestCase):
     def setUp(self):
         self.out = StringIO()
         self.err = StringIO()
 
     def test_import_command_with_csv(self):
-        with tempfile.NamedTemporaryFile(mode="w+", suffix=".csv") as tmp_csv:
-            tmp_csv.write(CSV_CONTENT)
-            tmp_csv.seek(0)
+        with temporary_csv(CSV_CONTENT) as file_name:
             call_command(
                 "import",
                 "core.Book",
-                tmp_csv.name,
+                file_name,
                 stdout=self.out,
                 stderr=self.err,
                 interactive=False,
@@ -135,14 +146,33 @@ class ImportCommandTest(TestCase):
             interactive=False,
         )
 
-    def test_import_command_dry_run(self):
-        with tempfile.NamedTemporaryFile(mode="w+", suffix=".csv") as tmp_csv:
-            tmp_csv.write(CSV_CONTENT)
-            tmp_csv.seek(0)
+    @mock.patch(
+        "import_export.command_utils.mimetypes.guess_type",
+        return_value=(None, None),
+    )
+    def test_import_command_detects_format_from_extension(self, mocked):
+        # ".yaml" is not in mimetypes, so the format is detected by extension
+        dataset = tablib.Dataset().load(CSV_CONTENT, format="csv")
+        with tempfile.NamedTemporaryFile(mode="w+", suffix=".yaml") as tmp_yaml:
+            tmp_yaml.write(dataset.export("yaml"))
+            tmp_yaml.seek(0)
             call_command(
                 "import",
                 "core.Book",
-                tmp_csv.name,
+                tmp_yaml.name,
+                stdout=self.out,
+                stderr=self.err,
+                interactive=False,
+            )
+
+        self.assertEqual(Book.objects.count(), 1)
+
+    def test_import_command_dry_run(self):
+        with temporary_csv(CSV_CONTENT) as file_name:
+            call_command(
+                "import",
+                "core.Book",
+                file_name,
                 stdout=self.out,
                 stderr=self.err,
                 dry_run=True,
@@ -152,14 +182,12 @@ class ImportCommandTest(TestCase):
         self.assertEqual(Book.objects.count(), 0)
 
     def test_import_command_errors(self):
-        with tempfile.NamedTemporaryFile(mode="w+", suffix=".csv") as tmp_csv:
-            tmp_csv.write(CSV_CONTENT_WITH_ERRORS)
-            tmp_csv.seek(0)
+        with temporary_csv(CSV_CONTENT_WITH_ERRORS) as file_name:
             with self.assertRaises(SystemExit):
                 call_command(
                     "import",
                     "core.Book",
-                    tmp_csv.name,
+                    file_name,
                     stdout=self.out,
                     stderr=self.err,
                     interactive=False,
@@ -171,14 +199,12 @@ class ImportCommandTest(TestCase):
     def test_import_command_validation_errors(self):
         # issue 2244: rows rejected by field validation must not be reported
         # as a successful import, and the valid rows must be rolled back
-        with tempfile.NamedTemporaryFile(mode="w+", suffix=".csv") as tmp_csv:
-            tmp_csv.write(CSV_CONTENT_WITH_VALIDATION_ERRORS)
-            tmp_csv.seek(0)
+        with temporary_csv(CSV_CONTENT_WITH_VALIDATION_ERRORS) as file_name:
             with self.assertRaises(SystemExit) as cm:
                 call_command(
                     "import",
                     "core.Book",
-                    tmp_csv.name,
+                    file_name,
                     stdout=self.out,
                     stderr=self.err,
                     interactive=False,
@@ -193,14 +219,12 @@ class ImportCommandTest(TestCase):
 
     def test_import_command_errors_and_validation_errors(self):
         # rows with errors must not hide the rows which failed validation
-        with tempfile.NamedTemporaryFile(mode="w+", suffix=".csv") as tmp_csv:
-            tmp_csv.write(CSV_CONTENT_WITH_ERRORS_AND_VALIDATION_ERRORS)
-            tmp_csv.seek(0)
+        with temporary_csv(CSV_CONTENT_WITH_ERRORS_AND_VALIDATION_ERRORS) as file_name:
             with self.assertRaises(SystemExit) as cm:
                 call_command(
                     "import",
                     "core.Book",
-                    tmp_csv.name,
+                    file_name,
                     stdout=self.out,
                     stderr=self.err,
                     interactive=False,
@@ -216,14 +240,12 @@ class ImportCommandTest(TestCase):
     @override_settings(IMPORT_EXPORT_USE_TRANSACTIONS=False)
     def test_import_command_validation_errors_without_transactions(self):
         # without a transaction the valid rows stay saved, so say so
-        with tempfile.NamedTemporaryFile(mode="w+", suffix=".csv") as tmp_csv:
-            tmp_csv.write(CSV_CONTENT_WITH_VALIDATION_ERRORS)
-            tmp_csv.seek(0)
+        with temporary_csv(CSV_CONTENT_WITH_VALIDATION_ERRORS) as file_name:
             with self.assertRaises(SystemExit) as cm:
                 call_command(
                     "import",
                     "core.Book",
-                    tmp_csv.name,
+                    file_name,
                     stdout=self.out,
                     stderr=self.err,
                     interactive=False,
@@ -239,14 +261,12 @@ class ImportCommandTest(TestCase):
     def test_import_command_bulk_errors_without_transactions(self):
         # with use_bulk, rows are counted when they are queued, so a failed
         # bulk_create() leaves totals for rows which were never saved
-        with tempfile.NamedTemporaryFile(mode="w+", suffix=".csv") as tmp_csv:
-            tmp_csv.write(CSV_CONTENT_WITH_DUPLICATE_CATEGORY)
-            tmp_csv.seek(0)
+        with temporary_csv(CSV_CONTENT_WITH_DUPLICATE_CATEGORY) as file_name:
             with self.assertRaises(SystemExit) as cm:
                 call_command(
                     "import",
                     "core.tests.test_command_import.CategoryBulkResource",
-                    tmp_csv.name,
+                    file_name,
                     stdout=self.out,
                     stderr=self.err,
                     interactive=False,
@@ -260,14 +280,12 @@ class ImportCommandTest(TestCase):
         self.assertNotIn("3 new", err)
 
     def test_import_command_with_base_errors(self):
-        with tempfile.NamedTemporaryFile(mode="w+", suffix=".csv") as tmp_csv:
-            tmp_csv.write(CSV_CONTENT)
-            tmp_csv.seek(0)
+        with temporary_csv(CSV_CONTENT) as file_name:
             with self.assertRaises(SystemExit):
                 call_command(
                     "import",
                     "core.tests.test_command_import.BookResourceWithError",
-                    tmp_csv.name,
+                    file_name,
                     stdout=self.out,
                     stderr=self.err,
                     interactive=False,
@@ -278,14 +296,12 @@ class ImportCommandTest(TestCase):
 
     def test_import_command_interactive(self):
         with mock.patch("builtins.input", side_effect=lambda msg: "no"):
-            with tempfile.NamedTemporaryFile(mode="w+", suffix=".csv") as tmp_csv:
-                tmp_csv.write(CSV_CONTENT)
-                tmp_csv.seek(0)
+            with temporary_csv(CSV_CONTENT) as file_name:
                 with self.assertRaises(CommandError) as e:
                     call_command(
                         "import",
                         "core.Book",
-                        tmp_csv.name,
+                        file_name,
                         stdout=self.out,
                         stderr=self.err,
                     )

@@ -89,12 +89,24 @@ Breaking changes
   behaviour, review them.
   See `issue 2227 <https://github.com/django-import-export/django-import-export/issues/2227>`_.
 
-* :class:`~import_export.widgets.ManyToManyWidget` no longer treats a numeric ``0`` (for example, from an xlsx
-  cell) as an empty value. Previously ``clean()`` returned an empty queryset, which cleared the relation; the value
-  is now looked up like any other, so a related object whose lookup field matches ``0`` is assigned. If no related
-  object matches, the relation is still cleared. ``None``, empty strings and ``False`` continue to be treated as
-  empty. If any of your imports use ``0`` to mean "no related objects", review them.
-  See `PR 2238 <https://github.com/django-import-export/django-import-export/pull/2238>`_.
+* :class:`~import_export.widgets.ForeignKeyWidget` and
+  :class:`~import_export.widgets.ManyToManyWidget` now look up numeric zero,
+  including ``Decimal("0")``, ``Fraction(0)`` and NumPy integer zero in datasets
+  built in code. If no object matches, ``ForeignKeyWidget.clean()`` raises
+  ``DoesNotExist`` and ``ManyToManyWidget.clean()`` returns an empty queryset,
+  clearing the relation. Both widgets treat ``None``, ``False`` and empty
+  strings as blank. If your imports use zero to mean "no relation", use
+  ``None`` or an empty string instead.
+
+  Additionally, :meth:`~import_export.widgets.ManyToManyWidget.clean` now raises
+  ``ValueError`` for non-integral numeric values (such as ``1.5``), where it
+  previously truncated them to an integer (e.g. looking up pk ``1``).
+  :meth:`~import_export.widgets.ForeignKeyWidget.clean` now also tries an
+  integer lookup first for integral ``Decimal``, ``Fraction`` and NumPy values
+  on text lookup fields (e.g. ``Decimal("1.0")`` looks up ``"1"`` before falling
+  back to ``"1.0"``, where previously only ``"1.0"`` was queried).
+  See `PR 2238 <https://github.com/django-import-export/django-import-export/pull/2238>`_
+  and `issue 2251 <https://github.com/django-import-export/django-import-export/issues/2251>`_.
 
 * The ``import`` management command now reports every row which fails validation, exits with status ``1``, and rolls
   back the whole import. Previously the valid rows were saved, the invalid rows were not reported, and the command
@@ -128,6 +140,13 @@ Breaking changes
   now fails like any other unmatched value: with the default instance loader the row is reported as an error, and
   with ``CachedInstanceLoader`` the import stops with ``DoesNotExist``. Previously the row was imported as new.
   See `issue 2242 <https://github.com/django-import-export/django-import-export/issues/2242>`_.
+
+* ``ForeignKeyWidget.render()`` with ``key_is_id=True`` (the default for model
+  foreign keys) now exports a related key of ``0`` as ``0`` instead of an empty
+  value. Exports containing such rows will change, and re-importing them now
+  sets the relation instead of clearing it. No action is needed unless you rely
+  on ``0`` being exported as empty. See
+  `issue 2271 <https://github.com/django-import-export/django-import-export/issues/2271>`_.
 
 * This release fixes an issue with form field name clashes (see `2108
   <https://github.com/django-import-export/django-import-export/pull/2108>`_).
