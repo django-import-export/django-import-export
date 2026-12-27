@@ -900,7 +900,7 @@ class ForeignKeyWidget(RelatedModelWidgetMixin, Widget):
         """
 
         if self.key_is_id:
-            # 0 is a valid pk (see _is_blank), so only None renders empty
+            # 0 is a valid key, so only None renders empty
             return "" if value is None else value
 
         if value is None:
