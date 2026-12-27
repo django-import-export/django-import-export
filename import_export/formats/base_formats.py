@@ -87,6 +87,13 @@ class Format:
         """
         return ""
 
+    def get_extensions(self):
+        """
+        Returns all extensions for this format files.
+        """
+        extension = self.get_extension()
+        return (extension,) if extension else ()
+
     def get_content_type(self):
         # For content types see
         # https://www.iana.org/assignments/media-types/media-types.xhtml
@@ -141,6 +148,12 @@ class TablibFormat(Format):
 
     def get_extension(self):
         return self.get_format().extensions[0]
+
+    def get_extensions(self):
+        # Include the extension from get_extension() first, so that a subclass
+        # which overrides it is still detected from the file name.
+        extensions = (self.get_extension(), *self.get_format().extensions)
+        return tuple(dict.fromkeys(ext for ext in extensions if ext))
 
     def get_content_type(self):
         return self.CONTENT_TYPE

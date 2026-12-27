@@ -1,12 +1,16 @@
+import logging
 import os
 
 from django.apps import apps
 from django.core.management.base import CommandError
 from django.http.response import mimetypes
 from django.utils.module_loading import import_string
+from tablib.core import UnsupportedFormat
 
 from import_export.formats.base_formats import CSV, get_default_formats
 from import_export.resources import modelresource_factory
+
+logger = logging.getLogger(__name__)
 
 
 def get_resource_class(model_or_resource_class):
@@ -34,6 +38,36 @@ def get_resource_class(model_or_resource_class):
 
 def get_mime_type_format_mapping():
     return {format.CONTENT_TYPE: format for format in get_default_formats()}
+
+
+def get_extension_format_mapping():
+    mapping = {}
+    for format in get_default_formats():
+        try:
+            if not format.is_available():
+                continue
+            extensions = format().get_extensions()
+        except (AttributeError, ImportError, TypeError, UnsupportedFormat):
+            # A format whose dependency is missing, or which cannot report its
+            # extensions, cannot import anything either, and must not break the
+            # lookup for the formats which can. Debug level because this also
+            # happens for valid configurations, such as an export-only format.
+            logger.debug(
+                "Skipping format %s for file extension detection",
+                format,
+                exc_info=True,
+            )
+            continue
+        for extension in extensions:
+            mapping[f".{extension.lower()}"] = format
+    return mapping
+
+
+def _get_format_class_for_extension(file_name):
+    extension = os.path.splitext(file_name)[1].lower()
+    if not extension:
+        return None
+    return get_extension_format_mapping().get(extension)
 
 
 def get_format_class(format_name, file_name, encoding=None):
@@ -67,20 +101,29 @@ def get_format_class(format_name, file_name, encoding=None):
         if os.path.splitext(file_name)[1].lower() == ".csv":
             mimetype = CSV.CONTENT_TYPE
 
+        # mimetypes does not know every extension the formats support, for
+        # example ".yaml" and ".yml", and a system can map an extension to a
+        # type which is not in the format mapping, so fall back to the extension
         if not mimetype:
-            raise CommandError(
-                f"Cannot determine MIME type for '{file_name}'. "
-                " Please specify format with --format."
-            )
+            format_class = _get_format_class_for_extension(file_name)
+            if format_class is None:
+                raise CommandError(
+                    f"Cannot determine MIME type for '{file_name}'. "
+                    " Please specify format with --format."
+                )
+            return format_class(encoding=encoding)
 
         try:
             format_class = get_mime_type_format_mapping()[mimetype]
             return format_class(encoding=encoding or file_encoding)
         except KeyError:
-            raise CommandError(
-                f"Cannot find format for MIME type '{mimetype}'."
-                " Please specify format with --format."
-            )
+            format_class = _get_format_class_for_extension(file_name)
+            if format_class is None:
+                raise CommandError(
+                    f"Cannot find format for MIME type '{mimetype}'."
+                    " Please specify format with --format."
+                )
+            return format_class(encoding=encoding or file_encoding)
 
 
 def get_default_format_names():
