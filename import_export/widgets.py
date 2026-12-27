@@ -49,28 +49,46 @@ def _is_blank(value):
     """
     Returns ``True`` if an imported value for a related model lookup is empty.
 
-    A numeric ``0`` is a valid identifier, so it is not blank.  ``False`` is blank.
+    A numeric ``0`` (including ``Decimal``, ``Fraction``, and NumPy integers) is a
+    valid identifier, so it is not blank.  ``False`` is blank.
     """
-    return not value and (
-        isinstance(value, bool) or not isinstance(value, (int, float))
-    )
+    if isinstance(value, numbers.Number):
+        return isinstance(value, bool) and not value
+    return not value
+
+
+def _to_integral_int(value):
+    """
+    Returns ``int(value)`` if ``value`` is a finite non-boolean, non-int number
+    equal to an integer (e.g. ``1.0``, ``Decimal("0.0")``, ``Fraction(0)``),
+    or ``None`` otherwise.
+    """
+    if isinstance(value, (bool, int)) or not isinstance(value, numbers.Number):
+        return None
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else None
+    if isinstance(value, Decimal):
+        if value.is_finite() and value == value.to_integral_value():
+            return int(value)
+        return None
+    try:
+        int_value = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return int_value if value == int_value else None
 
 
 def _cache_key_part(value):
     """
     Returns the string used in a ``CachedForeignKeyWidget`` cache key.
 
-    A float or ``Decimal`` with no fractional part is converted to an integer
-    first, because ``ForeignKeyWidget.clean()`` looks up ``1.0`` as ``1`` first.
+    A numeric value with no fractional part (such as ``1.0`` or ``Decimal("0.0")``)
+    is converted to an integer first, because ``ForeignKeyWidget.clean()`` looks
+    up integral numbers as ``int`` first.
     """
-    if isinstance(value, float) and value.is_integer():
-        value = int(value)
-    elif (
-        isinstance(value, Decimal)
-        and value.is_finite()
-        and value == value.to_integral_value()
-    ):
-        value = int(value)
+    int_value = _to_integral_int(value)
+    if int_value is not None:
+        value = int_value
     return str(value)
 
 
@@ -837,11 +855,14 @@ class ForeignKeyWidget(RelatedModelWidgetMixin, Widget):
             return self.get_instance_by_natural_key(value) if val else None
         if _is_blank(val):
             return None
-        if isinstance(value, float) and value.is_integer():
-            # xlrd reads every numeric cell as a float, so look up 1.0 as 1
-            # first, then as 1.0 for a text field which holds "1.0"
+        int_value = _to_integral_int(value)
+        if int_value is not None:
+            # xlrd reads every numeric cell as a float, and Decimal/Fraction
+            # values such as Decimal("0.0") may also be integral, so look up
+            # the integer form first, then fall back to the original value for
+            # a text field which holds "1.0"
             try:
-                obj = self.get_instance_by_lookup_fields(int(value), row, **kwargs)
+                obj = self.get_instance_by_lookup_fields(int_value, row, **kwargs)
             except ObjectDoesNotExist:
                 obj = self.get_instance_by_lookup_fields(value, row, **kwargs)
         else:
@@ -1100,8 +1121,13 @@ class ManyToManyWidget(RelatedModelWidgetMixin, Widget):
         if _is_blank(value):
             return self.model.objects.none()
         queryset = self.get_queryset(value, row, **kwargs)
-        if isinstance(value, (float, int)):
-            ids = [int(value)]
+        if isinstance(value, numbers.Number):
+            int_value = int(value)
+            if value != int_value:
+                raise ValueError(
+                    _("Value '%(value)s' is not an integer.") % {"value": value}
+                )
+            ids = [int_value]
         else:
             ids = value.split(self.separator)
             ids = filter(None, [i.strip() for i in ids])

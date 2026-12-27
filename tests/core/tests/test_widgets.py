@@ -3,6 +3,7 @@ import sys
 import zoneinfo
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
+from fractions import Fraction
 from time import process_time
 from unittest import mock
 from unittest.mock import patch
@@ -799,6 +800,15 @@ class IntegerWidgetTest(TestCase):
             self.widget.clean("1e1000000")
 
 
+def numeric_lookup_values(n):
+    yield from (n, float(n), Decimal(n), Decimal(f"{n}.0"), Fraction(n))
+    try:
+        import numpy
+    except ImportError:
+        return
+    yield numpy.int64(n)
+
+
 class ForeignKeyWidgetTest(TestCase):
     def setUp(self):
         self.widget = widgets.ForeignKeyWidget(Author)
@@ -814,8 +824,28 @@ class ForeignKeyWidgetTest(TestCase):
     def test_clean(self):
         self.assertEqual(self.widget.clean(self.author.id), self.author)
 
+    def test_clean_numeric_zero_integer_field(self):
+        author = Author.objects.create(name="Zero", resource=0)
+        widget = widgets.ForeignKeyWidget(Author, field="resource")
+        for value in numeric_lookup_values(0):
+            with self.subTest(value=value):
+                self.assertEqual(widget.clean(value), author)
+
+    def test_clean_missing_zero(self):
+        with self.assertRaises(Author.DoesNotExist):
+            self.widget.clean(Decimal("0.0"))
+
     def test_clean_empty(self):
-        self.assertEqual(self.widget.clean(""), None)
+        for value in (None, "", False):
+            with self.subTest(value=value):
+                self.assertIsNone(self.widget.clean(value))
+
+    def test_clean_whitespace_not_blank(self):
+        with self.assertRaises(ValueError):
+            self.widget.clean(" ")
+        name_widget = widgets.ForeignKeyWidget(Author, field="name")
+        with self.assertRaises(Author.DoesNotExist):
+            name_widget.clean(" ")
 
     def test_clean_none(self):
         self.assertEqual(self.widget.clean(None), None)
@@ -823,9 +853,14 @@ class ForeignKeyWidgetTest(TestCase):
     def test_clean_numeric_zero(self):
         widget = widgets.ForeignKeyWidget(Author, field="name")
         author = Author.objects.create(name="0")
-        for value in (0, 0.0, "0"):
+        for value in (*numeric_lookup_values(0), "0"):
             with self.subTest(value=value):
                 self.assertEqual(widget.clean(value), author)
+
+    def test_clean_complex_number_text_field(self):
+        widget = widgets.ForeignKeyWidget(Author, field="name")
+        author = Author.objects.create(name=str(1j))
+        self.assertEqual(widget.clean(1j), author)
 
     @skipUnlessDBFeature("allows_auto_pk_0")
     def test_clean_numeric_zero_pk(self):
@@ -1005,7 +1040,7 @@ class CachedForeignKeyWidgetTest(TestCase):
     def test_clean_numeric_zero(self):
         widget = widgets.CachedForeignKeyWidget(Author, field="name")
         author = Author.objects.create(name="0")
-        for value in (0, 0.0, "0"):
+        for value in (*numeric_lookup_values(0), "0"):
             with self.subTest(value=value):
                 self.assertEqual(widget.clean(value), author)
 
@@ -1317,17 +1352,28 @@ class ManyToManyWidget(TestCase):
         self.assertEqual(len(cleaned_data), 1)
         self.assertIn(self.cat1, cleaned_data)
 
-    def test_clean_zero_int(self):
+    def test_clean_numeric_zero(self):
         cat0 = Category.objects.create(name="0")
-        self.assertQuerySetEqual(self.widget_name.clean(0), [cat0])
+        for value in numeric_lookup_values(0):
+            with self.subTest(value=value):
+                self.assertQuerySetEqual(self.widget_name.clean(value), [cat0])
 
-    def test_clean_zero_float(self):
-        cat0 = Category.objects.create(name="0")
-        self.assertQuerySetEqual(self.widget_name.clean(0.0), [cat0])
+    def test_clean_nonzero_number(self):
+        for value in numeric_lookup_values(self.cat1.pk):
+            with self.subTest(value=value):
+                self.assertQuerySetEqual(self.widget.clean(value), [self.cat1])
 
-    def test_clean_false(self):
+    def test_clean_fractional_number_raises_value_error(self):
+        for value in (1.5, Decimal("1.5"), Fraction(3, 2)):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    self.widget.clean(value)
+
+    def test_clean_empty(self):
         Category.objects.create(name="0")
-        self.assertQuerySetEqual(self.widget_name.clean(False), [])
+        for value in (None, "", " \t ", False):
+            with self.subTest(value=value):
+                self.assertQuerySetEqual(self.widget_name.clean(value), [])
 
     def test_render(self):
         self.assertEqual(
