@@ -81,6 +81,8 @@ i18n
 ####
 
 - Updated Arabic translation (`2257 <https://github.com/django-import-export/django-import-export/pull/2257>`_)
+- Added Georgian translation (`2270 <https://github.com/django-import-export/django-import-export/pull/2270>`_)
+
 
 4.4.8 (2026-12-17)
 -------------------
