@@ -8,6 +8,35 @@ v5.0
 Breaking changes
 ^^^^^^^^^^^^^^^^
 
+* **Export order of prefetched querysets.** This only affects you if you export a queryset which uses
+  ``prefetch_related()`` on a model which defines ``Meta.ordering``.
+
+  Such querysets were previously exported in primary key order, ignoring ``Meta.ordering``. They are now
+  exported in ``Meta.ordering`` order, the same as a queryset without ``prefetch_related()``. If you rely on
+  the old order, add ``.order_by("pk")`` to the queryset before exporting.
+
+  If ``Meta.ordering`` refers to a multi-valued relation (a many-to-many field or a reverse foreign key, for
+  example ``ordering = ["categories__name"]``), the ordering joins the related table, so an instance is now
+  exported once for each related object, where it was previously exported once. A queryset without
+  ``prefetch_related()`` already behaves this way. To export each instance once, add ``.order_by("pk")`` or
+  another ordering which does not use the relation.
+
+  See `PR 2262 <https://github.com/django-import-export/django-import-export/pull/2262>`_.
+
+* **Breadcrumb markup on Django 6.1.** This only affects you if you use Django 6.1 or later and have a custom
+  template which extends ``admin/import_export/base.html``.
+
+  Django 6.1 renders admin breadcrumbs as ``<ol class="breadcrumbs">`` and no longer styles
+  ``<div class="breadcrumbs">``. On Django 6.1 and later, ``admin/import_export/base.html`` now renders the
+  ``<ol>`` markup, and the ``breadcrumbs_last`` block is rendered inside ``<li aria-current="page">``. Earlier
+  Django versions keep the ``<div>`` markup.
+
+  A template which overrides only ``breadcrumbs_last`` needs no change. A template which overrides the whole
+  ``breadcrumbs`` block with ``<div class="breadcrumbs">`` is unstyled on Django 6.1: change it to render
+  ``<ol class="breadcrumbs">`` with one ``<li>`` for each item.
+
+  See `#2236 <https://github.com/django-import-export/django-import-export/issues/2236>`_.
+
 * **Admin change list template handling.**  This only affects you if you combine the admin mixins with another
   library's admin mixin which also sets ``change_list_template`` (such as django-admin-sortable2), or if you have
   applied a workaround for that situation, or if your project provides a per-app or per-model change list template
@@ -74,12 +103,24 @@ Breaking changes
   behaviour, review them.
   See `issue 2227 <https://github.com/django-import-export/django-import-export/issues/2227>`_.
 
-* :class:`~import_export.widgets.ManyToManyWidget` no longer treats a numeric ``0`` (for example, from an xlsx
-  cell) as an empty value. Previously ``clean()`` returned an empty queryset, which cleared the relation; the value
-  is now looked up like any other, so a related object whose lookup field matches ``0`` is assigned. If no related
-  object matches, the relation is still cleared. ``None``, empty strings and ``False`` continue to be treated as
-  empty. If any of your imports use ``0`` to mean "no related objects", review them.
-  See `PR 2238 <https://github.com/django-import-export/django-import-export/pull/2238>`_.
+* :class:`~import_export.widgets.ForeignKeyWidget` and
+  :class:`~import_export.widgets.ManyToManyWidget` now look up numeric zero,
+  including ``Decimal("0")``, ``Fraction(0)`` and NumPy integer zero in datasets
+  built in code. If no object matches, ``ForeignKeyWidget.clean()`` raises
+  ``DoesNotExist`` and ``ManyToManyWidget.clean()`` returns an empty queryset,
+  clearing the relation. Both widgets treat ``None``, ``False`` and empty
+  strings as blank. If your imports use zero to mean "no relation", use
+  ``None`` or an empty string instead.
+
+  Additionally, :meth:`~import_export.widgets.ManyToManyWidget.clean` now raises
+  ``ValueError`` for non-integral numeric values (such as ``1.5``), where it
+  previously truncated them to an integer (e.g. looking up pk ``1``).
+  :meth:`~import_export.widgets.ForeignKeyWidget.clean` now also tries an
+  integer lookup first for integral ``Decimal``, ``Fraction`` and NumPy values
+  on text lookup fields (e.g. ``Decimal("1.0")`` looks up ``"1"`` before falling
+  back to ``"1.0"``, where previously only ``"1.0"`` was queried).
+  See `PR 2238 <https://github.com/django-import-export/django-import-export/pull/2238>`_
+  and `issue 2251 <https://github.com/django-import-export/django-import-export/issues/2251>`_.
 
 * The ``import`` management command now reports every row which fails validation, exits with status ``1``, and rolls
   back the whole import. Previously the valid rows were saved, the invalid rows were not reported, and the command
@@ -113,6 +154,13 @@ Breaking changes
   now fails like any other unmatched value: with the default instance loader the row is reported as an error, and
   with ``CachedInstanceLoader`` the import stops with ``DoesNotExist``. Previously the row was imported as new.
   See `issue 2242 <https://github.com/django-import-export/django-import-export/issues/2242>`_.
+
+* ``ForeignKeyWidget.render()`` with ``key_is_id=True`` (the default for model
+  foreign keys) now exports a related key of ``0`` as ``0`` instead of an empty
+  value. Exports containing such rows will change, and re-importing them now
+  sets the relation instead of clearing it. No action is needed unless you rely
+  on ``0`` being exported as empty. See
+  `issue 2271 <https://github.com/django-import-export/django-import-export/issues/2271>`_.
 
 * This release fixes an issue with form field name clashes (see `2108
   <https://github.com/django-import-export/django-import-export/pull/2108>`_).
@@ -256,7 +304,11 @@ Breaking changes
   wording depends on the Django version.  A malformed value for an integer primary key reports
   ``“abc” is not a valid value.``  An invalid UUID reports the same on Django 6.0 and later, and
   ``“abc” is not a valid UUID.`` on Django 5.2.  Values containing null characters report
-  ``Null characters are not allowed.``
+  ``Null characters are not allowed.``  Because submitted values are now passed to the database, a hand-crafted
+  value which the database cannot handle for some primary key types (for example, a timezone-aware value for a
+  ``DateTimeField`` primary key on SQLite when ``USE_TZ`` is ``False``) raises an exception instead of reporting
+  ``Select a valid choice``; see
+  `issue 2209 <https://github.com/django-import-export/django-import-export/issues/2209>`_.
 
   As a result:
 
@@ -316,7 +368,8 @@ Breaking changes
 * **Exports of querysets which use** ``prefetch_related()`` now read the rows with ``QuerySet.iterator(chunk_size=...)``
   instead of a ``Paginator``, so the export no longer runs a ``COUNT`` query and one ``LIMIT``/``OFFSET`` query per
   chunk.  Prefetched relations are still loaded once per :attr:`~import_export.options.ResourceOptions.chunk_size`
-  rows, and a prefetched queryset without ordering is still exported in primary key order.  Sliced querysets with
+  rows, and a prefetched queryset with no ordering, on a model with no ``Meta.ordering``, is still exported in
+  primary key order.  Sliced querysets with
   ``prefetch_related()``, which used to raise ``TypeError``, can now be exported.
 
   On PostgreSQL, ``iterator()`` uses a server-side cursor.  If your connection goes through PgBouncer in transaction
@@ -331,6 +384,26 @@ Breaking changes
   `Isolation when using QuerySet.iterator() <https://docs.djangoproject.com/en/stable/ref/databases/#isolation-when-using-queryset-iterator>`_.
 
   See `PR 2255 <https://github.com/django-import-export/django-import-export/pull/2255>`_.
+
+* **Formula escaping on export.**  This only affects you if you have set
+  :ref:`IMPORT_EXPORT_ESCAPE_FORMULAE_ON_EXPORT` to ``True``.
+
+  Previously, a single leading ``=`` was removed from each exported value, which left values such as ``==2+2``,
+  ``+2+2``, ``-2+2``, ``@SUM(1+1)`` and formulae preceded by whitespace able to be evaluated by a spreadsheet
+  application.
+
+  Exported values are now handled as follows:
+
+  * A string whose first non-whitespace character is ``=``, ``+``, ``-`` or ``@`` (or the full-width form of one of
+    these) is prefixed with a single quote, and nothing is removed.  ``=SUM(1+1)`` is now exported as ``'=SUM(1+1)``
+    where it was previously exported as ``SUM(1+1)``.  Values such as ``+44 20 7946 0000`` and ``@username`` are
+    also prefixed.
+  * Signed numbers held as strings, such as ``-5`` or ``+1.5``, are not modified.
+  * Values which are not strings (numbers, dates, ``None``) are no longer converted to strings.  In XLSX, XLS and ODS
+    exports they are written as native cell types, and ``None`` is written as an empty cell instead of the text
+    ``None``.
+
+  If you process exported files, or import them again, allow for the leading single quote.
 
 Removed deprecations
 """"""""""""""""""""

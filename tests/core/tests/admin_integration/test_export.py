@@ -343,7 +343,8 @@ class ExportAdminIntegrationTest(AdminTestMixin, TestCase):
         content = response.content
         wb = load_workbook(filename=BytesIO(content))
         self.assertEqual("<script>alert(1)</script>", wb.active["B2"].value)
-        self.assertEqual("SUM(1+1)", wb.active["B3"].value)
+        self.assertEqual("'=SUM(1+1)", wb.active["B3"].value)
+        self.assertEqual("s", wb.active["B3"].data_type)
 
     @override_settings(IMPORT_EXPORT_ESCAPE_FORMULAE_ON_EXPORT=True)
     def test_export_escape_formulae_csv(self):
@@ -359,7 +360,7 @@ class ExportAdminIntegrationTest(AdminTestMixin, TestCase):
         self._prepend_form_prefix(data)
         response = self._post_url_response(self.book_export_url, data)
         self.assertIn(
-            f"{b1.id},SUM(1+1)\r\n".encode(),
+            f"{b1.id},'=SUM(1+1)\r\n".encode(),
             response.content,
         )
 

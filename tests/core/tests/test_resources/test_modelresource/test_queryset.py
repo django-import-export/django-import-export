@@ -36,6 +36,19 @@ class QuerysetHandlingTest(TestCase):
         order_by.assert_not_called()
         iterator.assert_called_once_with(chunk_size=100)
 
+    def test_iter_queryset_prefetch_model_ordering(self):
+        first = Book.objects.create(name="Another book")
+        with mock.patch.object(Book._meta, "ordering", ["name"]):
+            qs = Book.objects.prefetch_related("categories")
+            self.assertEqual([first, self.book], list(self.resource.iter_queryset(qs)))
+
+    def test_evaluated_prefetch_model_ordering_uses_cache(self):
+        with mock.patch.object(Book._meta, "ordering", ["name"]):
+            qs = Book.objects.prefetch_related("categories")
+            list(qs)
+            with self.assertNumQueries(0):
+                self.assertEqual([self.book], list(self.resource.iter_queryset(qs)))
+
     def test_iter_queryset_prefetch_chunk_size(self):
         class B(BookResource):
             class Meta:

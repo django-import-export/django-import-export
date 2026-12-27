@@ -51,7 +51,9 @@ Usage
 
 - **resource**: The resource class or model class in dotted path format.
 - **import_file_name**: The file from which data is imported (``-`` can be used to indicate stdin).
-- **--format** (optional): Specify the format of the data to import. If not provided, it will be guessed from the mimetype.
+- **--format** (optional): Specify the format of the data to import. If not provided, it will be guessed from the
+  mimetype of the file name, or from the file extension (for example ``.yaml``) if the mimetype is unknown or is
+  not mapped to a format.
 - **--encoding** (optional): Specify the character encoding of the data.
 - **--dry-run**: Perform a trial run without making changes.
 - **--raise-errors**: Raise any encountered errors during execution.
