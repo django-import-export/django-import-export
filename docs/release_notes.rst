@@ -290,7 +290,11 @@ Breaking changes
   wording depends on the Django version.  A malformed value for an integer primary key reports
   ``“abc” is not a valid value.``  An invalid UUID reports the same on Django 6.0 and later, and
   ``“abc” is not a valid UUID.`` on Django 5.2.  Values containing null characters report
-  ``Null characters are not allowed.``
+  ``Null characters are not allowed.``  Because submitted values are now passed to the database, a hand-crafted
+  value which the database cannot handle for some primary key types (for example, a timezone-aware value for a
+  ``DateTimeField`` primary key on SQLite when ``USE_TZ`` is ``False``) raises an exception instead of reporting
+  ``Select a valid choice``; see
+  `issue 2209 <https://github.com/django-import-export/django-import-export/issues/2209>`_.
 
   As a result:
 
