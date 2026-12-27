@@ -97,6 +97,28 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Default loaders handle create/update logic based on primary keys
 - Custom loaders support business-specific lookup patterns
 
+## Weighing a fix against its cost
+
+A valid bug does not always justify a fix. When writing a fix or reviewing a PR, compare the code added with how
+far the bug reaches, and say which way the trade-off falls before listing defects.
+
+- The first question is whether plain Django behaves the same way. Check what Django's own forms, admin or ORM
+  do with the same input. If they fail in the same way, this library does not need to do better than Django,
+  and the default is not to add code.
+- That default holds when the bug also needs a hand-crafted request, an unsupported configuration or a mistake
+  in the user's own code to trigger, and the outcome is an exception or HTTP 500 with no data lost, corrupted or
+  exposed.
+- If Django handles the input correctly and this library does not, treat it as a bug in this library and fix it.
+- When the default is not to add code, recommend closing the issue or PR as acceptable as is, and document the
+  limitation in `docs/release_notes.rst` or the docs if users could notice it.
+- Signs that a fix costs too much: it is many times larger than the code it guards, it depends on Django
+  internals or on behaviour that differs between database backends, or it adds work to every request to cover a
+  rare one.
+- This does not apply to security issues, data loss or wrong data in an import or export. Fix those.
+
+Example: issue 2209 and PR 2267 (about 90 lines in `forms.py` to turn a 500 on crafted `export_items` values
+into a form error) were closed on these grounds.
+
 ## Testing Structure
 
 **Test Organization**
