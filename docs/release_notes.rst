@@ -23,6 +23,20 @@ Breaking changes
 
   See `PR 2262 <https://github.com/django-import-export/django-import-export/pull/2262>`_.
 
+* **Breadcrumb markup on Django 6.1.** This only affects you if you use Django 6.1 or later and have a custom
+  template which extends ``admin/import_export/base.html``.
+
+  Django 6.1 renders admin breadcrumbs as ``<ol class="breadcrumbs">`` and no longer styles
+  ``<div class="breadcrumbs">``. On Django 6.1 and later, ``admin/import_export/base.html`` now renders the
+  ``<ol>`` markup, and the ``breadcrumbs_last`` block is rendered inside ``<li aria-current="page">``. Earlier
+  Django versions keep the ``<div>`` markup.
+
+  A template which overrides only ``breadcrumbs_last`` needs no change. A template which overrides the whole
+  ``breadcrumbs`` block with ``<div class="breadcrumbs">`` is unstyled on Django 6.1: change it to render
+  ``<ol class="breadcrumbs">`` with one ``<li>`` for each item.
+
+  See `#2236 <https://github.com/django-import-export/django-import-export/issues/2236>`_.
+
 * **Admin change list template handling.**  This only affects you if you combine the admin mixins with another
   library's admin mixin which also sets ``change_list_template`` (such as django-admin-sortable2), or if you have
   applied a workaround for that situation, or if your project provides a per-app or per-model change list template
