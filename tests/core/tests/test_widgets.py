@@ -843,6 +843,14 @@ class ForeignKeyWidgetTest(TestCase):
     def test_clean_false(self):
         self.assertIsNone(self.widget.clean(False))
 
+    def test_render_key_is_id_zero(self):
+        # Default ModelResource FK fields use attribute='<field>_id' with
+        # key_is_id=True, so rendering must round-trip a pk of 0 rather
+        # than exporting it as empty (which re-imports as None).
+        widget = widgets.ForeignKeyWidget(Author, key_is_id=True)
+        self.assertEqual(widget.render(0), 0)
+        self.assertEqual(widget.render(None), "")
+
     def test_clean_numeric_zero_natural_foreign_key(self):
         widget = widgets.ForeignKeyWidget(Author, use_natural_foreign_keys=True)
         for value in (0, 0.0):
