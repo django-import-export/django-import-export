@@ -162,9 +162,12 @@ class GetFormatClassTest(TestCase):
         self.addCleanup(base_formats.get_default_formats.cache_clear)
         # A format which cannot report its extensions must not break the others.
         self.assertIsInstance(get_format_class(None, "test.csv"), base_formats.CSV)
-        with self.assertRaises(CommandError) as context:
-            get_format_class(None, "books.unknown")
+
+        with self.assertLogs("import_export.command_utils", level="DEBUG") as logs:
+            with self.assertRaises(CommandError) as context:
+                get_format_class(None, "books.unknown")
         self.assertIn("Cannot determine MIME type", str(context.exception))
+        self.assertIn("Skipping format", "\n".join(logs.output))
 
     @override_settings(IMPORT_EXPORT_FORMATS=[PipeCSV])
     def test_load_by_file_name_uses_overridden_extension(self):

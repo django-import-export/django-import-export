@@ -1,3 +1,4 @@
+import logging
 import os
 
 from django.apps import apps
@@ -8,6 +9,8 @@ from tablib.core import UnsupportedFormat
 
 from import_export.formats.base_formats import CSV, get_default_formats
 from import_export.resources import modelresource_factory
+
+logger = logging.getLogger(__name__)
 
 
 def get_resource_class(model_or_resource_class):
@@ -47,7 +50,13 @@ def get_extension_format_mapping():
         except (AttributeError, ImportError, TypeError, UnsupportedFormat):
             # A format whose dependency is missing, or which cannot report its
             # extensions, cannot import anything either, and must not break the
-            # lookup for the formats which can.
+            # lookup for the formats which can. Debug level because this also
+            # happens for valid configurations, such as an export-only format.
+            logger.debug(
+                "Skipping format %s for file extension detection",
+                format,
+                exc_info=True,
+            )
             continue
         for extension in extensions:
             mapping[f".{extension.lower()}"] = format
