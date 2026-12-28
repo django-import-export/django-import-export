@@ -13,6 +13,10 @@ Breaking changes
   imports as ``True`` and ``" null "`` as ``None`` instead of both importing
   as ``False``. If you relied on padded values importing as ``False``, clean
   the values in your import file or override the widget.
+  Whitespace-only values still import as ``False``. Custom
+  ``TRUE_VALUES``, ``FALSE_VALUES`` and ``NULL_VALUES`` in subclasses must
+  not contain entries with leading or trailing whitespace, as such entries
+  will no longer match.
 
 * **Export order of prefetched querysets.** This only affects you if you export a queryset which uses
   ``prefetch_related()`` on a model which defines ``Meta.ordering``.

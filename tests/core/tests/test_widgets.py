@@ -84,7 +84,7 @@ class BooleanWidgetTest(TestCase):
         self.assertTrue(self.widget.clean("\tTRUE\n"))
         self.assertFalse(self.widget.clean(" false "))
         self.assertEqual(self.widget.clean(" null "), None)
-        self.assertEqual(self.widget.clean("   "), None)
+        self.assertFalse(self.widget.clean("   "))
 
     def test_render(self):
         self.assertEqual(self.widget.render(True), "1")

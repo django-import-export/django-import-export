@@ -465,7 +465,11 @@ class BooleanWidget(Widget):
             # Cells from CSV/spreadsheet imports often carry padding
             # (e.g. " true" after a comma); without stripping, a padded
             # true/null value would silently import as False.
-            value = value.strip()
+            # Whitespace-only values keep their previous meaning
+            # (False) instead of becoming "" in NULL_VALUES.
+            stripped = value.strip()
+            if stripped:
+                value = stripped
         if value in self.NULL_VALUES:
             return None
         return True if value in self.TRUE_VALUES else False
