@@ -8,6 +8,12 @@ v5.0
 Breaking changes
 ^^^^^^^^^^^^^^^^
 
+* **Whitespace-padded boolean values.** ``BooleanWidget.clean()`` now strips
+  surrounding whitespace from string values before matching, so ``" true "``
+  imports as ``True`` and ``" null "`` as ``None`` instead of both importing
+  as ``False``. If you relied on padded values importing as ``False``, clean
+  the values in your import file or override the widget.
+
 * **Export order of prefetched querysets.** This only affects you if you export a queryset which uses
   ``prefetch_related()`` on a model which defines ``Meta.ordering``.
 

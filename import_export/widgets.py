@@ -461,6 +461,11 @@ class BooleanWidget(Widget):
         :param **kwargs: Optional keyword arguments.
         :returns: True, False, or None depending on the input value.
         """
+        if isinstance(value, str):
+            # Cells from CSV/spreadsheet imports often carry padding
+            # (e.g. " true" after a comma); without stripping, a padded
+            # true/null value would silently import as False.
+            value = value.strip()
         if value in self.NULL_VALUES:
             return None
         return True if value in self.TRUE_VALUES else False
