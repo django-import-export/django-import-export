@@ -256,6 +256,8 @@ class XLS(TablibFormat):
         xls_book = xlrd.open_workbook(file_contents=in_stream)
         dataset = tablib.Dataset()
         sheet = xls_book.sheets()[0]
+        if sheet.nrows == 0:
+            return dataset
 
         dataset.headers = sheet.row_values(0)
         for i in range(1, sheet.nrows):
@@ -285,7 +287,10 @@ class XLSX(TablibFormat):
 
         # obtain generator
         rows = sheet.rows
-        dataset.headers = [cell.value for cell in next(rows)]
+        first_row = next(rows, None)
+        if first_row is None:
+            return dataset
+        dataset.headers = [cell.value for cell in first_row]
 
         ignore_blanks = getattr(
             settings, "IMPORT_EXPORT_IMPORT_IGNORE_BLANK_LINES", False
