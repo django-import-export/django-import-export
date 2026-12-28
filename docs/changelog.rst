@@ -30,6 +30,7 @@ Enhancements
 Fixes
 #####
 
+- Fixed an import file with no data being reported as a successful import of zero rows when ``IMPORT_EXPORT_SKIP_ADMIN_CONFIRM`` is enabled or when using the ``import`` management command. Both now reject the file the same way the import preview does: the admin shows the "No valid data to import" form error and the command exits with a ``CommandError``. See :doc:`release notes<release_notes>` (`2276 <https://github.com/django-import-export/django-import-export/issues/2276>`_)
 - Fixed ``XLS.create_dataset()`` and ``XLSX.create_dataset()`` raising ``IndexError`` and ``StopIteration`` on empty spreadsheets instead of returning an empty dataset (`2275 <https://github.com/django-import-export/django-import-export/issues/2275>`_)
 - Fixed :meth:`~import_export.widgets.ManyToManyWidget.clean` raising ``AttributeError`` for already-parsed list or tuple values, such as those produced by a JSON or YAML import. Such values are now looked up directly, with empty entries filtered out (`2274 <https://github.com/django-import-export/django-import-export/pull/2274>`_)
 - Fixed the breadcrumbs on the import and export pages losing their styling on Django 6.1. See :doc:`release notes<release_notes>` (`2236 <https://github.com/django-import-export/django-import-export/issues/2236>`_)

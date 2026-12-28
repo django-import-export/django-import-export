@@ -459,6 +459,19 @@ class ImportLogEntryTest(AdminTestMixin, TestCase):
 class TestImportSkipConfirm(AdminTestMixin, TransactionTestCase):
     fixtures = ["author"]
 
+    def test_import_action_rejects_a_file_with_no_data(self):
+        # issue 2276: skipping the confirm step must not import an empty file
+        response = self._do_import_post(
+            self.book_import_url, "books-no-headers.csv", input_format=0
+        )
+        self.assertEqual(response.status_code, 200)
+        target_msg = (
+            "No valid data to import. Ensure your file "
+            "has the correct headers or data for import."
+        )
+        self.assertFormError(response.context["form"], "import_file", target_msg)
+        self.assertEqual(0, Book.objects.count())
+
     def _is_str_in_response(
         self,
         filename,

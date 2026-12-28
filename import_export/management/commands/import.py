@@ -80,6 +80,12 @@ class Command(BaseCommand):
 
         dataset = format_class.create_dataset(data)
 
+        if not dataset:
+            raise CommandError(
+                "No valid data to import. Ensure your file has the correct "
+                "headers or data for import."
+            )
+
         result = resource.import_data(
             dataset,
             dry_run=dry_run,

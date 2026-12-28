@@ -92,6 +92,35 @@ class ImportCommandTest(TestCase):
 
         self.assertEqual(Book.objects.count(), 1)
 
+    def test_import_command_rejects_a_file_with_no_data(self):
+        # issue 2276: an empty file must not be reported as a successful import
+        with temporary_csv("\n") as file_name:
+            with self.assertRaisesRegex(CommandError, "No valid data to import"):
+                call_command(
+                    "import",
+                    "core.Book",
+                    file_name,
+                    stdout=self.out,
+                    stderr=self.err,
+                    interactive=False,
+                )
+
+        self.assertEqual(Book.objects.count(), 0)
+
+    def test_import_command_rejects_a_file_with_headers_only(self):
+        with temporary_csv("id,name\n") as file_name:
+            with self.assertRaisesRegex(CommandError, "No valid data to import"):
+                call_command(
+                    "import",
+                    "core.Book",
+                    file_name,
+                    stdout=self.out,
+                    stderr=self.err,
+                    interactive=False,
+                )
+
+        self.assertEqual(Book.objects.count(), 0)
+
     def test_import_command_with_encoding(self):
         # issue 2006: --encoding must be used to decode the input file
         filename = os.path.join(
@@ -130,6 +159,7 @@ class ImportCommandTest(TestCase):
     @patch("sys.stdin", new_callable=lambda: TextIOWrapper(BytesIO()))
     def test_import_command_with_stdin_binary_format(self, mock_stdin):
         # create binary export data
+        Book.objects.create(name="Some book")
         resource = modelresource_factory(Book)()
         data = resource.export()
         export_data = XLSX().export_data(data)

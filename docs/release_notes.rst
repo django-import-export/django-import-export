@@ -8,6 +8,18 @@ v5.0
 Breaking changes
 ^^^^^^^^^^^^^^^^
 
+* **An import file with no data is rejected.** This only affects you if you import an empty file (no rows, with or
+  without headers) with ``IMPORT_EXPORT_SKIP_ADMIN_CONFIRM`` enabled, or with the ``import`` management command.
+
+  The import preview already refused such a file with "No valid data to import. Ensure your file has the correct
+  headers or data for import." The skip-confirm path and the command accepted it and reported a successful import
+  of zero rows. They now behave like the preview: the admin shows the same form error, and the command raises
+  ``CommandError`` and exits with a non-zero status.
+
+  If you relied on importing an empty file as a no-op, skip the import when the file has no rows.
+
+  See `#2276 <https://github.com/django-import-export/django-import-export/issues/2276>`_.
+
 * **Export order of prefetched querysets.** This only affects you if you export a queryset which uses
   ``prefetch_related()`` on a model which defines ``Meta.ordering``.
 
