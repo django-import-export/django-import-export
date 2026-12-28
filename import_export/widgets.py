@@ -1125,8 +1125,11 @@ class ManyToManyWidget(RelatedModelWidgetMixin, Widget):
 
         Splits the input by the configured separator and looks up model instances
         using the specified field. Filters out empty values after splitting.
+        Already-parsed sequences of values, such as the list produced by a
+        JSON or YAML import, are accepted as they are.
 
-        :param value: String of separated values, or a single numeric value.
+        :param value: String of separated values, a single numeric value, or
+            a list or tuple of values.
         :param row: The current row being processed.
         :param **kwargs: Optional keyword arguments.
         :returns: A QuerySet containing the related model instances, or an empty
@@ -1143,6 +1146,11 @@ class ManyToManyWidget(RelatedModelWidgetMixin, Widget):
                     _("Value '%(value)s' is not an integer.") % {"value": value}
                 )
             ids = [int_value]
+        elif isinstance(value, (list, tuple)):
+            ids = [item.strip() if isinstance(item, str) else item for item in value]
+            # Filter out empty values, but keep a numeric zero, which is a
+            # valid lookup value.
+            ids = [item for item in ids if item not in (None, "")]
         else:
             ids = value.split(self.separator)
             ids = filter(None, [i.strip() for i in ids])

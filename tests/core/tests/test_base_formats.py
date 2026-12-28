@@ -8,6 +8,7 @@ from unittest import mock
 
 import openpyxl
 import tablib
+import xlwt
 from django.test import TestCase, override_settings
 from django.utils.encoding import force_str
 from tablib.core import UnsupportedFormat
@@ -222,6 +223,15 @@ class XLSTest(TestCase):
         with open(filename, self.format.get_read_mode()) as in_stream:
             self.format.create_dataset(in_stream.read())
 
+    def test_import_empty_sheet(self):
+        wb = xlwt.Workbook()
+        wb.add_sheet("Sheet1")
+        xls_data = BytesIO()
+        wb.save(xls_data)
+        dataset = self.format.create_dataset(xls_data.getvalue())
+        self.assertIsNone(dataset.headers)
+        self.assertEqual(len(dataset), 0)
+
 
 class XLSXTest(TestCase):
     def setUp(self):
@@ -306,6 +316,24 @@ class XLSXTest(TestCase):
 
         dataset = self.format.create_dataset(xlsx_data.getvalue())
         assert len(dataset) == rows_before + rows_after  # Without empty rows
+
+    @override_settings(IMPORT_EXPORT_IMPORT_IGNORE_BLANK_LINES=False)
+    def test_xlsx_create_dataset__empty_sheet(self):
+        wb = openpyxl.Workbook()
+        xlsx_data = BytesIO()
+        wb.save(xlsx_data)
+        dataset = self.format.create_dataset(xlsx_data.getvalue())
+        self.assertIsNone(dataset.headers)
+        self.assertEqual(len(dataset), 0)
+
+    @override_settings(IMPORT_EXPORT_IMPORT_IGNORE_BLANK_LINES=True)
+    def test_xlsx_create_dataset__empty_sheet_ignore_blank_lines(self):
+        wb = openpyxl.Workbook()
+        xlsx_data = BytesIO()
+        wb.save(xlsx_data)
+        dataset = self.format.create_dataset(xlsx_data.getvalue())
+        self.assertIsNone(dataset.headers)
+        self.assertEqual(len(dataset), 0)
 
 
 class ODSTest(TestCase):
