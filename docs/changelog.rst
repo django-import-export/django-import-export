@@ -30,6 +30,7 @@ Enhancements
 Fixes
 #####
 
+- Fixed ``XLS.create_dataset()`` and ``XLSX.create_dataset()`` raising ``IndexError`` and ``StopIteration`` on empty spreadsheets instead of returning an empty dataset
 - Fixed the breadcrumbs on the import and export pages losing their styling on Django 6.1. See :doc:`release notes<release_notes>` (`2236 <https://github.com/django-import-export/django-import-export/issues/2236>`_)
 - Fixed the ``import`` management command failing to detect the format of a ``.yaml`` or ``.yml`` file, so a YAML import needed ``--format``. The format is now guessed from the file extension when the mimetype is unknown or is not mapped to a format (`2268 <https://github.com/django-import-export/django-import-export/issues/2268>`_)
 - Fixed the ``import`` command failing on ``.csv`` files when Windows has ``.csv`` set as an Excel file type (`2265 <https://github.com/django-import-export/django-import-export/pull/2265>`_)
