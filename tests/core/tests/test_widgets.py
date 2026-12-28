@@ -1337,6 +1337,21 @@ class ManyToManyWidget(TestCase):
 
         self.assertQuerySetEqual(cleaned_data, [self.cat1])
 
+    def test_clean_list_of_pks(self):
+        # JSON/YAML imports produce already-parsed lists of values
+        cleaned_data = self.widget.clean([self.cat1.pk, self.cat2.pk])
+        self.assertEqual(len(cleaned_data), 2)
+        self.assertIn(self.cat1, cleaned_data)
+        self.assertIn(self.cat2, cleaned_data)
+
+    def test_clean_tuple_of_names(self):
+        cleaned_data = self.widget_name.clean(
+            (f" {self.cat1.name} ", "", None, self.cat2.name)
+        )
+        self.assertEqual(len(cleaned_data), 2)
+        self.assertIn(self.cat1, cleaned_data)
+        self.assertIn(self.cat2, cleaned_data)
+
     def test_clean_typo(self):
         value = "%s," % self.cat1.pk
         cleaned_data = self.widget.clean(value)
