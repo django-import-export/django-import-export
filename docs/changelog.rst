@@ -30,6 +30,7 @@ Enhancements
 Fixes
 #####
 
+- Fixed :meth:`~import_export.widgets.BooleanWidget.clean` importing whitespace-padded values such as ``" true "`` or ``" null "`` as ``False``; string values are now stripped before matching, so padded true/false/null values import as ``True``/``False``/``None`` (`2278 <https://github.com/django-import-export/django-import-export/pull/2278>`_)
 - Fixed ``XLS.create_dataset()`` and ``XLSX.create_dataset()`` raising ``IndexError`` and ``StopIteration`` on empty spreadsheets instead of returning an empty dataset (`2275 <https://github.com/django-import-export/django-import-export/issues/2275>`_)
 - Fixed :meth:`~import_export.widgets.ManyToManyWidget.clean` raising ``AttributeError`` for already-parsed list or tuple values, such as those produced by a JSON or YAML import. Such values are now looked up directly, with empty entries filtered out (`2274 <https://github.com/django-import-export/django-import-export/pull/2274>`_)
 - Fixed the breadcrumbs on the import and export pages losing their styling on Django 6.1. See :doc:`release notes<release_notes>` (`2236 <https://github.com/django-import-export/django-import-export/issues/2236>`_)
