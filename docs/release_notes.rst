@@ -8,18 +8,19 @@ v5.0
 Breaking changes
 ^^^^^^^^^^^^^^^^
 
-* **Dates and errors in .xls files.** Dates in an old Excel file (``.xls``) were read as numbers. People found
-  this themselves and worked around it by converting the numbers to dates. Now a date comes from the file, so
-  remove this workaround:
+* **Dates and errors in .xls files.** Date and time cells in ``.xls`` files were previously read as serial
+  numbers, which date fields rejected. They are now read as ``datetime`` values, as they already were for
+  ``.xlsx`` files. If you import ``.xls`` files, check the following:
 
-  * Date and time cells now arrive as ``datetime``. Remove any code which converts serial numbers in
-    ``before_import()`` or in a custom widget.
+  * Remove any code which converts serial numbers to dates in ``before_import()`` or in a custom widget.
+  * A time-only cell is read as a ``datetime`` on 1899-12-31. ``TimeWidget`` accepts this; a custom widget may
+    need to take the time part.
   * Any numeric cell with a date number format is converted, including in columns which are not date fields.
   * A negative number in a cell with a date format is read as a date in 1899.
   * Duration cells (``[h]:mm:ss``) are not supported in ``.xls``.
 
-  Excel errors such as ``#N/A`` stay as text and are no longer saved as the number 42. In ``.xlsx`` files this
-  already worked correctly.
+  Excel error cells such as ``#N/A`` are now read as that text. Previously they were read as an error code, so
+  ``#N/A`` was saved as the number 42. A numeric field now rejects the row; a text field saves the text.
 
 * **Whitespace-padded boolean values.** ``BooleanWidget.clean()`` now strips
   surrounding whitespace from string values before matching, so ``" true "``
