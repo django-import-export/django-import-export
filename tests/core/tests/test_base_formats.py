@@ -232,6 +232,54 @@ class XLSTest(TestCase):
         self.assertIsNone(dataset.headers)
         self.assertEqual(len(dataset), 0)
 
+    def _read_cell(self, write_cell, dates_1904=False):
+        """Return the value read from the cell which ``write_cell`` writes to a row."""
+        wb = xlwt.Workbook()
+        wb.dates_1904 = dates_1904
+        ws = wb.add_sheet("Sheet1")
+        ws.write(0, 0, "header")
+        write_cell(ws.row(1))
+        xls_data = BytesIO()
+        wb.save(xls_data)
+        return self.format.create_dataset(xls_data.getvalue())[0][0]
+
+    def test_import_date_cells(self):
+        values = [
+            (datetime.datetime(2024, 5, 17), "YYYY-MM-DD"),
+            (datetime.datetime(2024, 5, 17, 13, 45, 10), "YYYY-MM-DD hh:mm:ss"),
+            (datetime.time(13, 45, 10), "hh:mm:ss"),
+            (datetime.time(0, 0), "hh:mm:ss"),
+        ]
+        for dates_1904 in (False, True):
+            for value, num_format in values:
+                with self.subTest(value=value, dates_1904=dates_1904):
+                    style = xlwt.easyxf(num_format_str=num_format)
+                    self.assertEqual(
+                        value,
+                        self._read_cell(
+                            lambda row: row.write(0, value, style), dates_1904
+                        ),
+                    )
+
+    def test_import_date_cell_out_of_range(self):
+        style = xlwt.easyxf(num_format_str="YYYY-MM-DD")
+        self.assertEqual(5e7, self._read_cell(lambda row: row.write(0, 5e7, style)))
+
+    def test_import_error_cells(self):
+        errors = {7: "#DIV/0!", 15: "#VALUE!", 23: "#REF!", 42: "#N/A"}
+        for code, text in errors.items():
+            with self.subTest(code=code):
+                self.assertEqual(
+                    text, self._read_cell(lambda row: row.set_cell_error(0, code))
+                )
+
+    def test_import_other_cells_unchanged(self):
+        for value in (45429, 1.5, "2024-05-17", "#N/A", True):
+            with self.subTest(value=value):
+                self.assertEqual(
+                    value, self._read_cell(lambda row: row.write(0, value))
+                )
+
 
 class XLSXTest(TestCase):
     def setUp(self):

@@ -261,8 +261,36 @@ class XLS(TablibFormat):
 
         dataset.headers = sheet.row_values(0)
         for i in range(1, sheet.nrows):
-            dataset.append(sheet.row_values(i))
+            dataset.append(
+                [
+                    self._get_cell_value(value, ctype, xls_book.datemode)
+                    for value, ctype in zip(sheet.row_values(i), sheet.row_types(i))
+                ]
+            )
         return dataset
+
+    @staticmethod
+    def _get_cell_value(value, ctype, datemode):
+        """
+        Return the value of a cell, with dates, times and errors as in an XLSX file.
+
+        xlrd returns these as numbers: a serial number for a date or time, and an
+        integer code for an error such as ``#N/A``.
+        """
+        import xlrd
+
+        if ctype == xlrd.XL_CELL_ERROR:
+            return xlrd.error_text_from_code.get(value, "#VALUE!")
+        if ctype == xlrd.XL_CELL_DATE:
+            try:
+                date_time = xlrd.xldate.xldate_as_datetime(value, datemode)
+            except OverflowError:
+                # leave it to the widget to reject the value, so that one bad cell
+                # does not prevent the whole file from being read
+                return value
+            # a serial number below 1 has no date part
+            return date_time.time() if 0 <= value < 1 else date_time
+        return value
 
 
 class XLSX(TablibFormat):
