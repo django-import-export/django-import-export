@@ -8,6 +8,13 @@ v5.0
 Breaking changes
 ^^^^^^^^^^^^^^^^
 
+* **Dates and errors in .xls files.** Dates in an old Excel file (``.xls``) were read as numbers. People found
+  this themselves and worked around it by converting the numbers to dates. Now a date comes from the file, so
+  remove this workaround. You no longer need to convert anything, the import does it correctly.
+
+  Excel errors such as ``#N/A`` stay as text and are no longer saved as the number 42. In ``.xlsx`` files this
+  already worked correctly.
+
 * **Whitespace-padded boolean values.** ``BooleanWidget.clean()`` now strips
   surrounding whitespace from string values before matching, so ``" true "``
   imports as ``True`` and ``" null "`` as ``None`` instead of both importing
