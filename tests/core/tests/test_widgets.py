@@ -79,6 +79,13 @@ class BooleanWidgetTest(TestCase):
         self.assertEqual(self.widget.clean("NULL"), None)
         self.assertEqual(self.widget.clean("null"), None)
 
+    def test_clean_strips_whitespace(self):
+        self.assertTrue(self.widget.clean(" true "))
+        self.assertTrue(self.widget.clean("\tTRUE\n"))
+        self.assertIs(self.widget.clean(" false "), False)
+        self.assertEqual(self.widget.clean(" null "), None)
+        self.assertIs(self.widget.clean("   "), False)
+
     def test_render(self):
         self.assertEqual(self.widget.render(True), "1")
         self.assertEqual(self.widget.render(False), "0")
