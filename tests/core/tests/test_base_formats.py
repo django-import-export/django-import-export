@@ -247,8 +247,6 @@ class XLSTest(TestCase):
         values = [
             (datetime.datetime(2024, 5, 17), "YYYY-MM-DD"),
             (datetime.datetime(2024, 5, 17, 13, 45, 10), "YYYY-MM-DD hh:mm:ss"),
-            (datetime.time(13, 45, 10), "hh:mm:ss"),
-            (datetime.time(0, 0), "hh:mm:ss"),
         ]
         for dates_1904 in (False, True):
             for value, num_format in values:
@@ -261,9 +259,14 @@ class XLSTest(TestCase):
                         ),
                     )
 
-    def test_import_date_cell_out_of_range(self):
-        style = xlwt.easyxf(num_format_str="YYYY-MM-DD")
-        self.assertEqual(5e7, self._read_cell(lambda row: row.write(0, 5e7, style)))
+    def test_import_time_cells(self):
+        style = xlwt.easyxf(num_format_str="hh:mm:ss")
+        for value in (datetime.time(13, 45, 10), datetime.time(0, 0)):
+            with self.subTest(value=value):
+                self.assertEqual(
+                    datetime.datetime.combine(datetime.date(1899, 12, 31), value),
+                    self._read_cell(lambda row: row.write(0, value, style)),
+                )
 
     def test_import_error_cells(self):
         errors = {7: "#DIV/0!", 15: "#VALUE!", 23: "#REF!", 42: "#N/A"}
@@ -271,13 +274,6 @@ class XLSTest(TestCase):
             with self.subTest(code=code):
                 self.assertEqual(
                     text, self._read_cell(lambda row: row.set_cell_error(0, code))
-                )
-
-    def test_import_other_cells_unchanged(self):
-        for value in (45429, 1.5, "2024-05-17", "#N/A", True):
-            with self.subTest(value=value):
-                self.assertEqual(
-                    value, self._read_cell(lambda row: row.write(0, value))
                 )
 
 

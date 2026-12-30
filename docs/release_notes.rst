@@ -10,7 +10,13 @@ Breaking changes
 
 * **Dates and errors in .xls files.** Dates in an old Excel file (``.xls``) were read as numbers. People found
   this themselves and worked around it by converting the numbers to dates. Now a date comes from the file, so
-  remove this workaround. You no longer need to convert anything, the import does it correctly.
+  remove this workaround:
+
+  * Date and time cells now arrive as ``datetime``. Remove any code which converts serial numbers in
+    ``before_import()`` or in a custom widget.
+  * Any numeric cell with a date number format is converted, including in columns which are not date fields.
+  * A negative number in a cell with a date format is read as a date in 1899.
+  * Duration cells (``[h]:mm:ss``) are not supported in ``.xls``.
 
   Excel errors such as ``#N/A`` stay as text and are no longer saved as the number 42. In ``.xlsx`` files this
   already worked correctly.
