@@ -37,7 +37,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
     - Every user-visible change gets a changelog entry. Add a release note as well when existing user code, data or configuration can behave differently after upgrading, even if the change is a bug fix. Examples: a public method, argument, attribute or setting is removed, renamed or has a new signature; a widget's `clean()` or `render()` returns a different value for the same input; an import saves, skips or rejects rows differently; an error is raised where there was none before.
     - A changelog entry alone is enough for new opt-in features, and for fixes to behaviour nobody could have relied on (a crash, an unhandled exception).
     - A release note says what changed, who is affected and what they need to do. Put it under "Breaking changes" or "Deprecations" for the release.
-  - Follow existing format with bullet points, PR references like ``(`XXXX <https://github.com/django-import-export/django-import-export/pull/XXXX>`_)`` (no `#` before the number; link the issue instead of the PR where that is more useful)
+  - Follow existing format with bullet points, PR references like ``(`XXXX <https://github.com/django-import-export/django-import-export/pull/XXXX>`_)`` (no `#` before the number). Always link the PR that made the change, not the issue it fixes
   - Include deprecation warnings with version numbers for when features will be removed
 
 ### Installation
@@ -96,6 +96,43 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Pluggable instance loaders for different update strategies
 - Default loaders handle create/update logic based on primary keys
 - Custom loaders support business-specific lookup patterns
+
+## Deciding whether a change belongs here
+
+The project receives more PRs than its maintainers can review, many of them written with a language model after
+searching the code or old issues for edge cases. Maintainer time is the scarce resource, so the burden of proof
+is on the change. This applies when reviewing a PR and when proposing one: settle these questions, in order,
+before writing code or listing defects, and open the review with the verdict.
+
+1. **Is it a bug in django-import-export?** Accept it as one only when all of these hold:
+   - it reproduces on `main` with a supported configuration and ordinary input (a file a user could upload, a
+     resource a user could write);
+   - the outcome is wrong data, lost data, a security problem, or a failure that Django or the underlying
+     library (tablib, openpyxl, xlrd) does not have with the same input;
+   - the fault is in this library's code, not in the user's code or in a dependency.
+
+   A report from someone who hit the problem in real use is strong evidence. A case found by reading the code,
+   with no user behind it, needs the reproduction to stand on its own.
+2. **Does a dependency already solve it?** Check what Django and tablib do before accepting new code. If they
+   already handle the case, the fix is to call them, not to re-implement their logic here.
+3. **Is this the smallest fix?** See "Weighing a fix against its cost" below.
+
+The verdict is one of:
+
+- **Accept**: a clear bug with a minimal fix.
+- **Ask for a smaller change**: a clear bug, but the PR adds more than the fix needs. Say what the smaller fix
+  is and what to drop.
+- **Decline**: anything else. This includes hardening against input no user sends, refactoring, restyling,
+  added type hints, and behaviour changes presented as fixes. Recommend closing, and document the limitation if
+  users could notice it.
+
+When the answer to question 1 is uncertain, the verdict is decline or a request for a reproduction, not accept.
+Contributors are usually well-meaning: a reply thanks them, states the verdict and the reason in plain terms,
+and says exactly what would make the change acceptable, if anything would.
+
+Example: PR 2279 fixed a real bug (`.xls` dates read as numbers, `#N/A` saved as 42) with 29 lines that
+re-implemented what tablib's own loader already did. The verdict was to ask for a smaller change: remove the
+`XLS.create_dataset()` override so that tablib's loader is used.
 
 ## Weighing a fix against its cost
 
