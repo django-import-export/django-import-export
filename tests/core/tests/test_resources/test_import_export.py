@@ -1,7 +1,9 @@
-from datetime import date
+from datetime import date, datetime, time
+from io import BytesIO
 from unittest.mock import patch
 
 import tablib
+import xlwt
 from core.admin import UUIDBookResource
 from core.models import (
     AudioBook,
@@ -18,6 +20,7 @@ from django.utils import translation
 
 from import_export import exceptions, fields, instance_loaders, resources, widgets
 from import_export.fields import Field
+from import_export.formats import base_formats
 from import_export.resources import ModelResource
 from import_export.results import RowResult
 
@@ -1186,3 +1189,49 @@ class QuerysetValuesOnExportTest(TestCase):
 
         result = field.get_value(instance)
         self.assertIsNone(result)
+
+
+class XLSImportTest(TestCase):
+    """
+    Import from an xls file, where dates, times and errors are stored as numbers.
+    See #152 and #323.
+    """
+
+    def setUp(self):
+        self.resource = resources.modelresource_factory(Book)()
+        self.format = base_formats.XLS()
+
+    def test_import_own_export(self):
+        values = {
+            "published": date(2024, 5, 17),
+            "published_time": time(13, 45, 10),
+            "added": datetime(2024, 5, 17, 8, 30, 15),
+        }
+        book = Book.objects.create(name="Some book", **values)
+        dataset = self.resource.export(force_native_type=True)
+        xls_data = self.format.export_data(dataset)
+        Book.objects.update(published=None, published_time=None, added=None)
+
+        self.resource.import_data(
+            self.format.create_dataset(xls_data),
+            raise_errors=True,
+        )
+        book.refresh_from_db()
+        self.assertEqual(values, {name: getattr(book, name) for name in values})
+
+    def test_import_error_cell_is_not_saved_as_number(self):
+        wb = xlwt.Workbook()
+        ws = wb.add_sheet("Sheet1")
+        for col, header in enumerate(("id", "name", "price")):
+            ws.write(0, col, header)
+        ws.write(1, 0, 1)
+        ws.write(1, 1, "Some book")
+        ws.row(1).set_cell_error(2, 42)  # #N/A
+        xls_data = BytesIO()
+        wb.save(xls_data)
+
+        result = self.resource.import_data(
+            self.format.create_dataset(xls_data.getvalue())
+        )
+        self.assertTrue(result.has_errors() or result.has_validation_errors())
+        self.assertFalse(Book.objects.filter(price=42).exists())

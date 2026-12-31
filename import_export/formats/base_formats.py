@@ -247,23 +247,6 @@ class XLS(TablibFormat):
     TABLIB_MODULE = "tablib.formats._xls"
     CONTENT_TYPE = "application/vnd.ms-excel"
 
-    def create_dataset(self, in_stream):
-        """
-        Create dataset from first sheet.
-        """
-        import xlrd
-
-        xls_book = xlrd.open_workbook(file_contents=in_stream)
-        dataset = tablib.Dataset()
-        sheet = xls_book.sheets()[0]
-        if sheet.nrows == 0:
-            return dataset
-
-        dataset.headers = sheet.row_values(0)
-        for i in range(1, sheet.nrows):
-            dataset.append(sheet.row_values(i))
-        return dataset
-
 
 class XLSX(TablibFormat):
     TABLIB_MODULE = "tablib.formats._xlsx"

@@ -1,6 +1,5 @@
 Changelog
-=========
-
+==
 .. warning::
 
     v5 introduces breaking changes and deprecations.  Please refer to :doc:`release notes<release_notes>`.
@@ -31,6 +30,7 @@ Fixes
 #####
 
 - Fixed ``JSONWidget.clean()`` raising ``TypeError`` for already-parsed values (dict, list, number, bool), as produced by JSON and YAML imports. Such values are now accepted and round-tripped through JSON, so the cleaned value matches what is stored, and values which cannot be serialised by the default JSON encoder (e.g. dates from YAML imports), including ``NaN`` and ``Infinity``, are rejected with ``ValueError``. ``SimpleArrayWidget.clean()`` now accepts list and tuple values (tuples are converted to lists) and rejects other non-string values with ``ValueError`` instead of raising ``AttributeError`` (`1796 <https://github.com/django-import-export/django-import-export/issues/1796>`_)
+- Fixed the import of ``.xls`` files reading dates as numbers, which the date field did not accept, and saving Excel errors such as ``#N/A`` as the number 42. See :doc:`release notes<release_notes>` (`2279 <https://github.com/django-import-export/django-import-export/pull/2279>`_)
 - Fixed :meth:`~import_export.widgets.BooleanWidget.clean` importing whitespace-padded values such as ``" true "`` or ``" null "`` as ``False``; string values are now stripped before matching, so padded true/false/null values import as ``True``/``False``/``None`` (`2278 <https://github.com/django-import-export/django-import-export/pull/2278>`_)
 - Fixed ``XLS.create_dataset()`` and ``XLSX.create_dataset()`` raising ``IndexError`` and ``StopIteration`` on empty spreadsheets instead of returning an empty dataset (`2275 <https://github.com/django-import-export/django-import-export/issues/2275>`_)
 - Fixed :meth:`~import_export.widgets.ManyToManyWidget.clean` raising ``AttributeError`` for already-parsed list or tuple values, such as those produced by a JSON or YAML import. Such values are now looked up directly, with empty entries filtered out (`2274 <https://github.com/django-import-export/django-import-export/pull/2274>`_)
