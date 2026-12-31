@@ -676,6 +676,13 @@ class SimpleArrayWidget(Widget):
         """
         if isinstance(value, (list, tuple)):
             return list(value)
+        if value is None:
+            return []
+        if not isinstance(value, str):
+            raise ValueError(
+                f"Value must be a string, list or tuple, not "
+                f"{type(value).__name__}: {value!r}"
+            )
         return value.split(self.separator) if value else []
 
     def render(self, value, **kwargs):
@@ -722,10 +729,13 @@ class JSONWidget(Widget):
             return None
         if not isinstance(val, (str, bytes, bytearray)):
             try:
-                json.dumps(val)
+                # allow_nan=False rejects NaN/Infinity, which are not
+                # valid JSON. Return the round-tripped value so the
+                # cleaned value matches what is stored (e.g. non-string
+                # dict keys become strings, tuples become lists).
+                return json.loads(json.dumps(val, allow_nan=False))
             except (TypeError, ValueError) as e:
                 raise ValueError(f"Value is not JSON serialisable: {val!r}") from e
-            return val
         try:
             return json.loads(val)
         except json.decoder.JSONDecodeError:
