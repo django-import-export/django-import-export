@@ -129,6 +129,25 @@ class ImportCommandTest(TestCase):
 
         self.assertEqual("New name", Book.objects.get().name)
 
+    def test_import_command_with_utf8_bom_and_explicit_encoding(self):
+        book = Book.objects.create(name="Old name")
+        content = f"id,name\n{book.pk},New name\n"
+        with tempfile.TemporaryDirectory() as directory:
+            file_name = os.path.join(directory, "import.csv")
+            with open(file_name, "w", encoding="utf-8-sig") as csv_file:
+                csv_file.write(content)
+            call_command(
+                "import",
+                "core.Book",
+                file_name,
+                encoding="utf-8",
+                stdout=self.out,
+                stderr=self.err,
+                interactive=False,
+            )
+
+        self.assertEqual("New name", Book.objects.get().name)
+
     @patch("sys.stdin", new_callable=lambda: TextIOWrapper(BytesIO()))
     def test_import_command_with_stdin(self, mock_stdin):
         mock_stdin.write(CSV_CONTENT)

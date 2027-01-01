@@ -8,10 +8,10 @@ v5.0
 Breaking changes
 ^^^^^^^^^^^^^^^^
 
-* **Byte order mark in UTF-8 files.** This only affects you if you import text files, such as Excel's "CSV UTF-8"
-  files, which start with a byte order mark, and no encoding is set.  The mark was previously read as part of the
-  first column name, so a first column named ``id`` was not recognised and the ``import`` command created new rows.
-  The mark is now ignored, and the same file updates the existing rows.
+* **Byte order mark in UTF-8 files.** This only affects you if you import UTF-8 text files, such as Excel's
+  "CSV UTF-8" files, which start with a byte order mark.  The mark was previously read as part of the first column
+  name, so a first column named ``id`` was not recognised and the import created new rows.  The mark is now ignored,
+  and the same file updates the existing rows.
 
   See `PR 2281 <https://github.com/django-import-export/django-import-export/pull/2281>`_.
 
