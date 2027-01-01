@@ -8,6 +8,13 @@ v5.0
 Breaking changes
 ^^^^^^^^^^^^^^^^
 
+* **Byte order mark in UTF-8 files.** This only affects you if you import text files, such as Excel's "CSV UTF-8"
+  files, which start with a byte order mark, and no encoding is set.  The mark was previously read as part of the
+  first column name, so a first column named ``id`` was not recognised and the ``import`` command created new rows.
+  The mark is now ignored, and the same file updates the existing rows.
+
+  See `PR 2281 <https://github.com/django-import-export/django-import-export/pull/2281>`_.
+
 * **Dates and errors in .xls files.** Date and time cells in ``.xls`` files were previously read as serial
   numbers, which date fields rejected. They are now read as ``datetime`` values, as they already were for
   ``.xlsx`` files. If you import ``.xls`` files, check the following:
@@ -95,7 +102,7 @@ Breaking changes
   ``bytes`` from the Admin import.  Previously it received ``str`` or ``bytes`` depending on the storage class
   and on whether the import confirmation step was skipped.
   :class:`~import_export.formats.base_formats.TextFormat` decodes the data using its ``encoding``, falling back
-  to ``utf-8`` when ``from_encoding`` is ``None`` (previously the system locale encoding was used in this case).
+  to ``utf-8-sig`` when ``from_encoding`` is ``None`` (previously the system locale encoding was used in this case).
   If you rely on ``from_encoding = None`` and import files which are not UTF-8 encoded, set ``from_encoding``
   explicitly to the encoding of your files (for example ``"cp1252"``).
   If you subclass ``TextFormat`` and override ``create_dataset()``, call ``super()`` so the data is decoded, and pass
