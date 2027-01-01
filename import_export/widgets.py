@@ -739,9 +739,7 @@ class JSONWidget(Widget):
         try:
             return json.loads(val)
         except json.decoder.JSONDecodeError:
-            if isinstance(val, str):
-                return json.loads(val.replace("'", '"'))
-            raise
+            return json.loads(val.replace("'", '"'))
 
     def render(self, value, **kwargs):
         """

@@ -429,6 +429,14 @@ Breaking changes
 
   If you process exported files, or import them again, allow for the leading single quote.
 
+* **Invalid values in array columns.** ``SimpleArrayWidget.clean()`` now raises ``ValueError`` for any
+  value which is not a string, list, tuple or ``None``. Previously the falsy non-string values ``0``,
+  ``0.0``, ``False`` and ``{}`` were imported as an empty list. This affects imports from formats which
+  supply native values (JSON, YAML, XLSX) into an array column. Correct the values in the import file, or
+  convert them in ``before_import_row()`` or a widget subclass.
+
+  See `PR 2260 <https://github.com/django-import-export/django-import-export/pull/2260>`_.
+
 Removed deprecations
 """"""""""""""""""""
 
