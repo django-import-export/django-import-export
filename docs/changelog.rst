@@ -30,6 +30,7 @@ Enhancements
 Fixes
 #####
 
+- Fixed imports creating new rows instead of updating existing ones when a UTF-8 file starts with a byte order mark, as in Excel's "CSV UTF-8" files. See :doc:`release notes<release_notes>` (`2281 <https://github.com/django-import-export/django-import-export/pull/2281>`_)
 - Fixed the import of ``.xls`` files reading dates as numbers, which the date field did not accept, and saving Excel errors such as ``#N/A`` as the number 42. See :doc:`release notes<release_notes>` (`2279 <https://github.com/django-import-export/django-import-export/pull/2279>`_)
 - Fixed :meth:`~import_export.widgets.BooleanWidget.clean` importing whitespace-padded values such as ``" true "`` or ``" null "`` as ``False``; string values are now stripped before matching, so padded true/false/null values import as ``True``/``False``/``None`` (`2278 <https://github.com/django-import-export/django-import-export/pull/2278>`_)
 - Fixed ``XLS.create_dataset()`` and ``XLSX.create_dataset()`` raising ``IndexError`` and ``StopIteration`` on empty spreadsheets instead of returning an empty dataset (`2275 <https://github.com/django-import-export/django-import-export/issues/2275>`_)
