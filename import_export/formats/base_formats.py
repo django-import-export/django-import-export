@@ -196,13 +196,14 @@ class TextFormat(TablibFormat):
         Create dataset from the given input.
 
         If ``in_stream`` is ``bytes`` it is decoded using ``self.encoding``,
-        or ``utf-8`` if no encoding is configured.
+        or ``utf-8-sig`` if no encoding is configured, so that a byte order
+        mark at the start of a UTF-8 file is ignored.
         Subclasses which override this method should call ``super()`` so that
         the decoding is applied, passing any tablib keyword arguments through,
         e.g. ``super().create_dataset(in_stream, delimiter=";", **kwargs)``.
         """
         if isinstance(in_stream, bytes):
-            in_stream = in_stream.decode(self.encoding or "utf-8")
+            in_stream = in_stream.decode(self.encoding or "utf-8-sig")
         return super().create_dataset(in_stream, **kwargs)
 
     def get_read_mode(self):
