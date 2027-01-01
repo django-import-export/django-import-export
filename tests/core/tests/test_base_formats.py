@@ -507,6 +507,18 @@ class TextFormatTest(TestCase):
         self.assertEqual(["id", "name"], dataset.headers)
         self.assertEqual(("1", "Caf\u00e9"), dataset[0])
 
+    def test_create_dataset_ignores_bom_when_encoding_is_none(self):
+        dataset = base_formats.CSV().create_dataset(b"\xef\xbb\xbfid,name\n1,Book\n")
+        self.assertEqual(["id", "name"], dataset.headers)
+
+    def test_create_dataset_ignores_bom_when_encoding_is_utf8(self):
+        for encoding in ("utf-8", "UTF-8", "utf8", "utf_8"):
+            with self.subTest(encoding=encoding):
+                dataset = base_formats.CSV(encoding=encoding).create_dataset(
+                    b"\xef\xbb\xbfid,name\n1,Book\n"
+                )
+                self.assertEqual(["id", "name"], dataset.headers)
+
     def test_get_read_mode(self):
         self.assertEqual("r", self.format.get_read_mode())
 

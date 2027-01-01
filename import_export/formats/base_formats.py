@@ -2,6 +2,7 @@
 # correct class for the file format.
 # e.g. add openpyxl imports to the XLSXFormat class
 # See issue 2004
+import codecs
 import datetime
 import logging
 import numbers
@@ -196,13 +197,17 @@ class TextFormat(TablibFormat):
         Create dataset from the given input.
 
         If ``in_stream`` is ``bytes`` it is decoded using ``self.encoding``,
-        or ``utf-8`` if no encoding is configured.
+        or ``utf-8`` if no encoding is configured.  A byte order mark at the
+        start of UTF-8 input is ignored.
         Subclasses which override this method should call ``super()`` so that
         the decoding is applied, passing any tablib keyword arguments through,
         e.g. ``super().create_dataset(in_stream, delimiter=";", **kwargs)``.
         """
         if isinstance(in_stream, bytes):
-            in_stream = in_stream.decode(self.encoding or "utf-8")
+            encoding = self.encoding or "utf-8"
+            if codecs.lookup(encoding).name == "utf-8":
+                encoding = "utf-8-sig"
+            in_stream = in_stream.decode(encoding)
         return super().create_dataset(in_stream, **kwargs)
 
     def get_read_mode(self):
