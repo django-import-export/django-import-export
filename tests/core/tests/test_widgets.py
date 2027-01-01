@@ -1603,6 +1603,33 @@ class JSONWidgetTest(TestCase):
     def test_clean_empty_string(self):
         self.assertIsNone(self.widget.clean(""))
 
+    def test_clean_already_parsed_values(self):
+        # JSON and YAML imports produce native values, not JSON strings
+        for value in [{"value": 23}, [1, 2], 0, False]:
+            self.assertEqual(self.widget.clean(value), value)
+
+    def test_clean_rejects_non_serialisable_values(self):
+        # YAML imports can produce date values, which cannot be serialised
+        # by the default JSON encoder
+        with self.assertRaises(ValueError):
+            self.widget.clean(date(2024, 1, 1))
+        with self.assertRaises(ValueError):
+            self.widget.clean({"a": date(2024, 1, 1)})
+
+    def test_clean_rejects_nan_and_infinity(self):
+        # YAML .nan / .inf values are not valid JSON
+        for value in [float("nan"), float("inf"), float("-inf")]:
+            with self.assertRaises(ValueError):
+                self.widget.clean(value)
+        with self.assertRaises(ValueError):
+            self.widget.clean({"a": float("nan")})
+
+    def test_clean_round_trips_already_parsed_values(self):
+        # The cleaned value must match what is stored: non-string dict
+        # keys become strings and tuples become lists
+        self.assertEqual(self.widget.clean({1: "a", 2: "b"}), {"1": "a", "2": "b"})
+        self.assertEqual(self.widget.clean((1, 2)), [1, 2])
+
     def test_render_falsy_except_none(self):
         for falsy in [0, "", False, [], {}]:
             rendered = self.widget.render(falsy)
@@ -1628,6 +1655,18 @@ class SimpleArrayWidgetTest(TestCase):
     def test_clean_returns_empty_list_for_empty_arg(self):
         s = ""
         self.assertEqual([], self.widget.clean(s))
+
+    def test_clean_accepts_list_and_tuple(self):
+        # JSON and YAML imports produce native lists, not separated strings
+        self.assertEqual(["a", "b", "c"], self.widget.clean(["a", "b", "c"]))
+        self.assertEqual(["a", "b", "c"], self.widget.clean(("a", "b", "c")))
+        self.assertEqual([], self.widget.clean([]))
+
+    def test_clean_rejects_non_string_values(self):
+        for value in [23, 0, False, {"a": 1}]:
+            with self.assertRaises(ValueError):
+                self.widget.clean(value)
+        self.assertEqual([], self.widget.clean(None))
 
     def test_render(self):
         v = ["a", "b", "c"]
