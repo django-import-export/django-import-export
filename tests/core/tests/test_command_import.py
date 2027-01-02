@@ -46,6 +46,14 @@ class BookResourceWithError(ModelResource):
         model = Book
 
 
+class BookResourceHideSkipped(ModelResource):
+    class Meta:
+        model = Book
+        fields = ("id", "name", "price")
+        skip_unchanged = True
+        report_skipped = False
+
+
 CSV_CONTENT_WITH_DUPLICATE_CATEGORY = """\
 name
 Category 1
@@ -274,6 +282,25 @@ class ImportCommandTest(TestCase):
         self.assertIn("Line number: 2 - ", err)
         self.assertIn("Import validation errors!", err)
         self.assertIn("Line number: 1 - published:", err)
+
+    def test_import_command_error_line_number_with_hidden_skipped_rows(self):
+        # rows hidden by report_skipped=False must still count towards the
+        # line number
+        Book.objects.create(id=1, name="Book 1")
+        Book.objects.create(id=2, name="Book 2")
+        content = "id,name,price\n1,Book 1,\n2,Book 2,\n3,Book 3,abc\n"
+        with temporary_csv(content) as file_name:
+            with self.assertRaises(SystemExit):
+                call_command(
+                    "import",
+                    "core.tests.test_command_import.BookResourceHideSkipped",
+                    file_name,
+                    stdout=self.out,
+                    stderr=self.err,
+                    interactive=False,
+                )
+
+        self.assertIn("Line number: 3 - ", self.err.getvalue())
 
     @override_settings(IMPORT_EXPORT_USE_TRANSACTIONS=False)
     def test_import_command_validation_errors_without_transactions(self):
