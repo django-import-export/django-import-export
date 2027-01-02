@@ -258,7 +258,14 @@ class Result:
             self.totals[row_result.import_type] += 1
 
     def row_errors(self):
-        return [(i + 1, row.errors) for i, row in enumerate(self.rows) if row.errors]
+        """Returns a list of ``(row number, errors)`` for each row with errors."""
+        # Skipped rows can be missing from self.rows (see ``report_skipped``), so
+        # the position is only used if the error does not have a row number.
+        return [
+            (row.errors[0].number or position, row.errors)
+            for position, row in enumerate(self.rows, start=1)
+            if row.errors
+        ]
 
     def has_errors(self):
         """Returns a boolean indicating whether the import process resulted in

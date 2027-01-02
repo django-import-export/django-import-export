@@ -95,6 +95,20 @@ class ResultTest(SimpleTestCase):
         self.result.append_failed_row(self.dataset.dict[0], row_result.errors[0])
         self.assertEqual(target, self.result.failed_dataset.dict)
 
+    def test_row_errors_uses_number_of_error(self):
+        # the position in result.rows is wrong if skipped rows are not reported
+        row_result = RowResult()
+        row_result.errors = [Error(ValueError("some error"), number=4)]
+        self.result.append_row_result(row_result)
+        self.assertEqual([(4, row_result.errors)], self.result.row_errors())
+
+    def test_row_errors_uses_position_if_error_has_no_number(self):
+        row_result = RowResult()
+        row_result.errors = [Error(ValueError("some error"))]
+        self.result.append_row_result(RowResult())
+        self.result.append_row_result(row_result)
+        self.assertEqual([(2, row_result.errors)], self.result.row_errors())
+
     def test_add_instance_info_null_instance(self):
         row_result = RowResult()
         row_result.add_instance_info(None)
